@@ -1,0 +1,9 @@
+[package]
+name = "workbench-core"
+version = "0.1.0"
+edition = "2021"
+description = "Item parsing and comparison rules. No UI, OS or network code."
+
+[dependencies]
+regex = "1"
+serde = { version = "1", features = ["derive"] }

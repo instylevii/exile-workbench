@@ -1,0 +1,142 @@
+:root {
+  color-scheme: dark;
+  --bg: #111316;
+  --card: #1a1c20;
+  --info: #e6e6e6;
+  --muted: #9a9a9a;
+  --good: #7fd48a;
+  --bad: #f08a8a;
+  --warn: #ffc04d;
+  --head: #8fb8ff;
+  font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+  color: var(--info);
+}
+
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+}
+
+nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  gap: 4px;
+  padding: 8px;
+  background: var(--bg);
+}
+button {
+  padding: 5px 12px;
+  border: 1px solid #3a3d44;
+  border-radius: 4px;
+  background: #24272d;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button:hover {
+  background: #30343c;
+}
+button[aria-current="true"] {
+  border-color: var(--head);
+}
+:focus-visible {
+  outline: 2px solid var(--head);
+  outline-offset: 1px;
+}
+
+main {
+  padding: 0 8px 8px;
+}
+#message {
+  margin: 0 8px 8px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--head);
+  background: var(--card);
+}
+#message.error {
+  border-color: var(--bad);
+}
+#settings label {
+  display: block;
+  margin: 4px 0;
+}
+#settings input[type="number"] {
+  width: 5em;
+}
+h2 {
+  margin: 18px 0 4px;
+  font-size: 14px;
+}
+
+.card {
+  margin-bottom: 8px;
+  padding: 8px 12px 10px;
+  border-left: 3px solid var(--accent, #3a3d44);
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+.verdict {
+  color: var(--accent, var(--info));
+  font-size: 18px;
+}
+.verdict,
+#gear strong {
+  text-transform: uppercase;
+}
+.upgrade {
+  --accent: var(--good);
+}
+.sidegrade {
+  --accent: var(--head);
+}
+.risky {
+  --accent: var(--warn);
+}
+.skip {
+  --accent: var(--bad);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.good {
+  color: var(--good);
+}
+.bad {
+  color: var(--bad);
+}
+.warn {
+  color: var(--warn);
+}
+.muted,
+.empty {
+  color: var(--muted);
+}
+.head {
+  margin-top: 4px;
+  color: var(--head);
+  font-weight: 600;
+}
+
+/* The popup window is transparent and sized to #report. */
+.popup {
+  background: transparent;
+  overflow: hidden;
+}
+.popup #report {
+  width: 380px;
+}
+.popup .card {
+  margin: 0;
+  background: rgb(26 28 32 / 0.94);
+}

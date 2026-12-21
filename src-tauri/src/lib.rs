@@ -1,0 +1,304 @@
+mod data;
+mod settings;
+mod windows;
+
+use serde::Serialize;
+use settings::{Mode, Settings};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::thread;
+use std::time::Duration;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
+use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
+
+const POLL: Duration = Duration::from_millis(150);
+
+struct App {
+    settings: Mutex<Settings>,
+    settings_file: PathBuf,
+    /// Where the cursor was when the last item was copied.
+    cursor: Mutex<(i32, i32)>,
+    /// Goes up with each popup, so an old hide timer can't close a newer one.
+    popup_id: AtomicU64,
+    mode_items: Mutex<Vec<(Mode, CheckMenuItem<Wry>)>>,
+}
+
+impl App {
+    /// A copy of the settings. Always read them this way: holding the lock while
+    /// calling anything else can freeze the app.
+    fn settings(&self) -> Settings {
+        self.settings.lock().unwrap().clone()
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Status {
+    settings: Settings,
+    /// What Automatic currently resolves to.
+    effective_mode: Mode,
+    data_folder_ok: bool,
+}
+
+fn effective_mode(app: &AppHandle) -> Mode {
+    match app.state::<App>().settings().mode {
+        Mode::Auto => match app.available_monitors() {
+            Ok(m) if m.len() > 1 => Mode::Window,
+            _ => Mode::Popup,
+        },
+        mode => mode,
+    }
+}
+
+fn data_folder(state: &App) -> Result<PathBuf, String> {
+    state
+        .settings()
+        .data_folder
+        .filter(|f| data::is_valid(f))
+        .ok_or_else(|| "Choose your data folder in Settings first.".into())
+}
+
+fn hide_popup(app: &AppHandle) {
+    if let Some(popup) = app.get_webview_window("popup") {
+        windows::hide(&popup);
+    }
+}
+
+fn open_main(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        windows::show_quietly(&main);
+        let _ = main.set_focus();
+    }
+}
+
+fn apply_settings(app: &AppHandle, new: Settings) -> Result<(), String> {
+    let state = app.state::<App>();
+    new.save(&state.settings_file)?;
+    for (mode, item) in state.mode_items.lock().unwrap().iter() {
+        let _ = item.set_checked(*mode == new.mode);
+    }
+    *state.settings.lock().unwrap() = new;
+    if effective_mode(app) == Mode::Window {
+        hide_popup(app);
+    }
+    let _ = app.emit("settings-changed", ());
+    Ok(())
+}
+
+fn on_copied(app: &AppHandle, text: &str) {
+    let state = app.state::<App>();
+    // Without a data folder there is still a report, just nothing to compare with.
+    let folder = data_folder(&state).unwrap_or_default();
+    let Some(report) = data::check_item(&folder, text) else {
+        return;
+    };
+    *state.cursor.lock().unwrap() = windows::cursor();
+    // The main window always gets it for the history. The popup answers with place_popup.
+    let _ = app.emit_to("main", "report", &report);
+    if effective_mode(app) == Mode::Window {
+        if let Some(main) = app.get_webview_window("main") {
+            windows::show_quietly(&main);
+        }
+    } else {
+        let _ = app.emit_to("popup", "report", &report);
+    }
+}
+
+fn watch_clipboard(app: AppHandle) {
+    thread::spawn(move || {
+        let mut seen = unsafe { GetClipboardSequenceNumber() };
+        loop {
+            thread::sleep(POLL);
+            let now = unsafe { GetClipboardSequenceNumber() };
+            if now == seen {
+                continue;
+            }
+            match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                Ok(text) => on_copied(&app, &text),
+                Err(arboard::Error::ContentNotAvailable) => {} // an image or files
+                Err(_) => continue,                            // another program has it open: retry
+            }
+            seen = now;
+        }
+    });
+}
+
+#[tauri::command]
+fn get_status(app: AppHandle, state: State<App>) -> Status {
+    Status {
+        settings: state.settings(),
+        effective_mode: effective_mode(&app),
+        data_folder_ok: data_folder(&state).is_ok(),
+    }
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, mut settings: Settings) -> Result<(), String> {
+    if let Some(folder) = &settings.data_folder {
+        if !data::is_valid(folder) {
+            return Err(
+                "That folder has no \"notes\" folder. Choose your poe2-helper folder.".into(),
+            );
+        }
+    }
+    settings.popup_seconds = settings.popup_seconds.clamp(2, 60);
+    apply_settings(&app, settings)
+}
+
+#[tauri::command]
+fn get_gear(state: State<App>) -> Result<Vec<data::GearSlot>, String> {
+    Ok(data::gear(&data_folder(&state)?))
+}
+
+#[tauri::command]
+fn equip(state: State<App>, slot: String, text: String) -> Result<(), String> {
+    data::equip(&data_folder(&state)?, &slot, &text)
+}
+
+/// Called by the popup page once it has drawn the report and knows its size.
+#[tauri::command]
+fn place_popup(app: AppHandle, state: State<App>, width: f64, height: f64) {
+    let cursor = *state.cursor.lock().unwrap();
+    windows::show_popup(&app, cursor, width, height);
+    let id = state.popup_id.fetch_add(1, Ordering::SeqCst) + 1;
+    let seconds = state.settings().popup_seconds;
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(seconds));
+        if app.state::<App>().popup_id.load(Ordering::SeqCst) == id {
+            hide_popup(&app);
+        }
+    });
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let state = app.state::<App>();
+    let current = state.settings().mode;
+    let modes = [
+        (Mode::Auto, "auto", "Automatic (window if 2+ monitors)"),
+        (Mode::Popup, "popup", "Popup over the game"),
+        (Mode::Window, "window", "Separate window"),
+    ];
+    let mut items = vec![];
+    for (mode, id, label) in modes {
+        items.push((
+            mode,
+            CheckMenuItem::with_id(app, id, label, true, mode == current, None::<&str>)?,
+        ));
+    }
+    let open = MenuItem::with_id(app, "open", "Open Exile Workbench", true, None::<&str>)?;
+    let exit = MenuItem::with_id(app, "exit", "Exit", true, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &open,
+            &PredefinedMenuItem::separator(app)?,
+            &items[0].1,
+            &items[1].1,
+            &items[2].1,
+            &PredefinedMenuItem::separator(app)?,
+            &exit,
+        ],
+    )?;
+    *state.mode_items.lock().unwrap() = items;
+
+    TrayIconBuilder::with_id("tray")
+        .icon(
+            app.default_window_icon()
+                .expect("the app has an icon")
+                .clone(),
+        )
+        .tooltip("Exile Workbench")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| {
+            let mode = match event.id().as_ref() {
+                "open" => return open_main(app),
+                "exit" => return app.exit(0),
+                "auto" => Mode::Auto,
+                "popup" => Mode::Popup,
+                "window" => Mode::Window,
+                _ => return,
+            };
+            let settings = app.state::<App>().settings();
+            let _ = apply_settings(app, Settings { mode, ..settings });
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                open_main(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+/// EXILE_WORKBENCH_CONFIG lets tests run without touching the real settings.
+fn settings_file(identifier: &str) -> PathBuf {
+    let folder = match std::env::var_os("EXILE_WORKBENCH_CONFIG") {
+        Some(folder) => PathBuf::from(folder),
+        None => PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join(identifier),
+    };
+    folder.join("settings.json")
+}
+
+pub fn run() {
+    let context = tauri::generate_context!();
+    let settings_file = settings_file(&context.config().identifier);
+
+    tauri::Builder::default()
+        // Must be ready before the pages load, because they ask for it straight away.
+        .manage(App {
+            settings: Mutex::new(Settings::load(&settings_file)),
+            settings_file,
+            cursor: Mutex::new((0, 0)),
+            popup_id: AtomicU64::new(0),
+            mode_items: Mutex::new(vec![]),
+        })
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            open_main(app)
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
+        .invoke_handler(tauri::generate_handler![
+            get_status,
+            save_settings,
+            get_gear,
+            equip,
+            place_popup
+        ])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            build_tray(&handle)?;
+
+            let popup = app.get_webview_window("popup").expect("popup window");
+            popup.set_ignore_cursor_events(true)?; // clicks go through to the game
+            let main = app.get_webview_window("main").expect("main window");
+            windows::move_to_second_monitor(&main);
+            if !std::env::args().any(|a| a == "--minimized") {
+                open_main(&handle);
+            }
+            watch_clipboard(handle);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing the main window keeps the app in the tray.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                if let Some(w) = window.app_handle().get_webview_window(window.label()) {
+                    windows::hide(&w);
+                }
+            }
+        })
+        .run(context)
+        .expect("error while running Exile Workbench");
+}

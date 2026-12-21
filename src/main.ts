@@ -1,0 +1,154 @@
+import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
+import { open } from "@tauri-apps/plugin-dialog";
+import { el, reportCard, type Report } from "./report";
+
+interface Settings {
+  dataFolder: string | null;
+  mode: "auto" | "popup" | "window";
+  popupSeconds: number;
+}
+interface Status {
+  settings: Settings;
+  effectiveMode: "popup" | "window";
+  dataFolderOk: boolean;
+}
+interface GearSlot {
+  slot: string;
+  name: string | null;
+  stats: [string, number][];
+  other: string[];
+}
+
+const HISTORY_SIZE = 20;
+const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+const items = $("#items");
+const gear = $("#gear");
+const message = $("#message");
+const seconds = $<HTMLInputElement>("#seconds");
+const autostart = $<HTMLInputElement>("#autostart");
+const modes = document.querySelectorAll<HTMLInputElement>("input[name=mode]");
+const slotLabel = (slot: string) => slot.replaceAll("-", " ");
+
+let settings: Settings;
+
+function say(text: string, isError = false) {
+  message.textContent = text;
+  message.className = isError ? "error" : "";
+  message.hidden = !text;
+}
+
+/** Runs an action and shows any error instead of failing silently. */
+async function attempt(action: () => Promise<void>) {
+  try {
+    await action();
+  } catch (error) {
+    say(String(error), true);
+  }
+}
+
+function showTab(name: string) {
+  for (const section of document.querySelectorAll<HTMLElement>("main > section")) {
+    section.hidden = section.id !== name;
+  }
+  for (const button of document.querySelectorAll<HTMLElement>("nav button")) {
+    button.setAttribute("aria-current", String(button.dataset.tab === name));
+  }
+  say("");
+  if (name === "gear") void attempt(loadGear);
+}
+
+async function loadGear() {
+  const slots = await invoke<GearSlot[]>("get_gear");
+  gear.replaceChildren(
+    ...slots.map((slot) => {
+      const card = el("article", "card");
+      card.append(el("strong", "", slotLabel(slot.slot)));
+      if (slot.name) {
+        card.append(
+          el("div", "name", slot.name),
+          ...slot.stats.map(([name, value]) => el("div", "info", `${name}: ${value}`)),
+          ...slot.other.map((text) => el("div", "muted", text)),
+        );
+      } else {
+        card.append(el("div", "muted", "Nothing saved"));
+      }
+      return card;
+    }),
+  );
+}
+
+function addReport(report: Report) {
+  items.querySelector(".empty")?.remove();
+  const card = reportCard(report);
+  const actions = el("div", "actions");
+  for (const slot of report.slots) {
+    const button = el("button", "", `Equipped in ${slotLabel(slot)}`);
+    button.title = "Save this as the item you're wearing in that slot";
+    button.addEventListener("click", () =>
+      attempt(async () => {
+        await invoke("equip", { slot, text: report.text });
+        say(`Saved ${report.name} as ${slotLabel(slot)}.`);
+      }),
+    );
+    actions.append(button);
+  }
+  card.append(actions);
+  items.prepend(card);
+  while (items.children.length > HISTORY_SIZE) items.lastElementChild!.remove();
+}
+
+async function refresh() {
+  const status = await invoke<Status>("get_status");
+  settings = status.settings;
+  $("#folder").textContent = settings.dataFolder ?? "Not chosen yet";
+  seconds.value = String(settings.popupSeconds);
+  for (const input of modes) input.checked = input.value === settings.mode;
+  autostart.checked = await isEnabled();
+  return status;
+}
+
+async function save(change: Partial<Settings>) {
+  try {
+    await invoke("save_settings", { settings: { ...settings, ...change } });
+    say("Settings saved.");
+  } finally {
+    await refresh(); // put the controls back if it was refused
+  }
+}
+
+for (const button of document.querySelectorAll<HTMLElement>("nav button")) {
+  button.addEventListener("click", () => showTab(button.dataset.tab!));
+}
+for (const input of modes) {
+  input.addEventListener("change", () => attempt(() => save({ mode: input.value as Settings["mode"] })));
+}
+seconds.addEventListener("change", () =>
+  attempt(() => save({ popupSeconds: Math.round(seconds.valueAsNumber) || 7 })),
+);
+autostart.addEventListener("change", () =>
+  attempt(async () => {
+    await (autostart.checked ? enable() : disable());
+    say("Settings saved.");
+  }),
+);
+$("#choose-folder").addEventListener("click", () =>
+  attempt(async () => {
+    const folder = await open({ directory: true, title: "Choose your poe2-helper folder" });
+    if (folder) await save({ dataFolder: folder });
+  }),
+);
+
+const self = getCurrentWebviewWindow();
+void self.listen<Report>("report", ({ payload }) => addReport(payload));
+void self.listen("settings-changed", () => attempt(async () => void (await refresh())));
+
+showTab("items");
+void attempt(async () => {
+  const status = await refresh();
+  if (!status.dataFolderOk) {
+    showTab("settings");
+    say("Welcome! Choose your poe2-helper folder to get started.");
+  }
+});

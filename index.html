@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Exile Workbench</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <nav>
+      <button data-tab="items">Items</button>
+      <button data-tab="gear">Gear</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+    <p id="message" role="status" hidden></p>
+    <main>
+      <section id="items">
+        <p class="empty">Hover over an item in PoE 2 and press Ctrl+C.</p>
+      </section>
+      <section id="gear" hidden></section>
+      <section id="settings" hidden>
+        <h2>Data folder</h2>
+        <p id="folder" class="muted"></p>
+        <button id="choose-folder">Choose folder…</button>
+        <p class="muted">Your poe2-helper folder. Gear is saved there so it syncs between PCs.</p>
+
+        <h2>Show results in</h2>
+        <label><input type="radio" name="mode" value="auto" /> Automatic: window with 2+ monitors, popup with one</label>
+        <label><input type="radio" name="mode" value="popup" /> Popup over the game</label>
+        <label><input type="radio" name="mode" value="window" /> This window</label>
+
+        <h2>Popup</h2>
+        <label>Stays for <input id="seconds" type="number" min="2" max="60" /> seconds</label>
+
+        <h2>Startup</h2>
+        <label><input id="autostart" type="checkbox" /> Start with Windows, in the tray</label>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
