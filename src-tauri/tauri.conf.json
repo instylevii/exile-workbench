@@ -45,7 +45,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "PUBLIC_KEY_GOES_HERE",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEZDRDgyQTRDQzI1N0NGOTYKUldTV3oxZkNUQ3JZL0p4b21KblVKWGJxSUZCR0hnTURlZlRCTDZBZk5Hb2l1Zitab2ZFYWtIbGMK",
       "endpoints": ["https://github.com/instylevii/exile-workbench/releases/latest/download/latest.json"]
     }
   },
