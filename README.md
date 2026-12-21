@@ -4,9 +4,9 @@
 
 A desktop toolkit for Path of Exile 2. Hover over an item, press `Ctrl+C`, and see how it compares with what you're wearing.
 
-![Popup saying a ring is an upgrade because chaos resistance goes from 4% to 21%](docs/popup.png)
+<img src="docs/overlay.png" width="420" alt="Overlay saying a helmet is a sidegrade: it gains resistances and evasion but loses armour and life. Its modifiers are listed below with their tiers.">
 
-It reads the clipboard only when you copy something with PoE 2 as the active window. It sends nothing to the game. It goes online only to check GitHub for updates, which you can turn off, and to fetch a pobb.in build when you paste a link.
+It reads the clipboard only when you copy something with PoE 2 as the active window, or paste into its import box. It sends nothing to the game. It goes online only to check GitHub for updates, which you can turn off, and to fetch a build from pobb.in or poe.ninja when you paste a link.
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 
@@ -15,31 +15,42 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
 Needs Windows 10 or 11.
 
 1. Download [Exile-Workbench-setup.exe](https://github.com/instylevii/exile-workbench/releases/latest/download/Exile-Workbench-setup.exe) and run it. Windows may warn about an unknown publisher.
-2. Paste your build when the app opens: a [pobb.in](https://pobb.in) link, or a Path of Building 2 export code. You don't need PoB2 installed to use someone's link.
-3. Set PoE 2 to **Windowed Fullscreen** so the popup can show over it.
+2. Load your build when the app opens. Paste an import code or link: see [Import a build](#import-a-build).
+3. Set PoE 2 to **Windowed Fullscreen** so the overlay can appear on top.
 
-The app tells you when there's a new version. It installs only when you click **Install and restart**.
+The app tells you when there's a new version. It installs only when you click **Install and Restart**.
 
 ## Use
 
 | To | Do this |
 |---|---|
 | Check an item | `Ctrl+C` in game |
-| Load your gear | **Settings** → paste a pobb.in link or PoB2 export code → **Import** |
-| Update it after changing gear | Copy the new item in game and click **Equipped in …** on its card, or import again |
-| Get exact weapon damage | Copy your weapon in game and click **Equipped in …** on its card |
-| Follow a build you save in PoB2 | **Settings** → **Sync with a PoB2 save file…** |
-| See saved gear | **Gear** tab |
+| Load a different build | **Settings** → **Your Build** |
+| Update it after changing gear | Copy the new item in game and click **Set as …** on its card, or load your build again |
+| Get exact weapon damage | Copy your weapon in game and click **Set as …** on its card |
+| See your gear and its modifier tiers | **Gear** tab. T1 is the best |
+| Get every tier on an item you copy | Copy it with `Ctrl+Alt+C` before clicking **Set as …** |
+| Close the overlay | Press `Esc` or click anywhere else |
+| Change the theme or text size | **Settings** tab |
 | Change where results show | **Settings** tab, or right-click the tray icon |
 | Close completely | Right-click the tray icon → **Exit** (closing the window keeps it in the tray) |
 
-Automatic mode uses the window with two or more monitors and a popup with one.
+### Import a build
+
+| From | Paste into **Import Code** |
+|---|---|
+| Path of Building 2 | The code from **Import/Export Build** → **Generate** |
+| [pobb.in](https://pobb.in) or [poe.ninja](https://poe.ninja/poe2) | The link to a shared Path of Building build |
+| Mobalytics | The Path of Building code, if the build's page has one |
+| Maxroll | Import the link in Path of Building 2, then paste the code it generates |
+
+When your build changes, import it again.
 
 Builds don't include weapon damage, so the app works it out from the weapon's type, quality and modifiers, and marks it as estimated. Differences under 3% aren't counted.
 
 ### Without a build
 
-You can save every slot with **Equipped in …** instead. For resistance totals, choose a data folder in **Settings** and add them to `notes/character.md` inside it:
+You can save every slot with **Set as …** instead. For resistance totals, choose a data folder under **Settings** → **Advanced** and add them to `notes/character.md` inside it:
 
 ```markdown
 | Stat | Value |
@@ -59,7 +70,7 @@ You can save every slot with **Equipped in …** instead. For resistance totals,
 | Risky | Loses chaos resistance, may uncap an element, or has a dangerous map/trial modifier |
 | Skip | Scored stats only go down |
 
-Scored: resistances, life, mana, energy shield, armour, evasion, spirit, attributes, movement speed, weapon DPS. Anything else is listed as "Not scored".
+Scored: resistances, life, mana, energy shield, armour, evasion, spirit, attributes, movement speed, weapon DPS. Anything else is shown, but doesn't change the verdict.
 
 ## Develop
 

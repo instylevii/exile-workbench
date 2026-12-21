@@ -4,7 +4,7 @@ use base64::engine::general_purpose::URL_SAFE;
 use base64::Engine;
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use workbench_core::{
-    decode_code, parse_build, parse_item, pobbin_address, report, Item, Resistance, Verdict,
+    decode_code, link_address, parse_build, parse_item, report, Item, Resistance, Verdict,
 };
 
 const BUILD: &str = r#"<PathOfBuilding2><Build level="82" className="Duelist">
@@ -79,7 +79,10 @@ fn a_weapon_without_known_damage_is_never_an_upgrade() {
     let bow = "Item Class: Bows\nRarity: Magic\nTest Bow\n--------\nPhysical Damage: 100-200\nAttacks per Second: 1.50\n--------\nItem Level: 70";
     let r = report(bow, &build.resistances, |_| build.item("weapon-2").cloned()).unwrap();
     assert_eq!(r.verdict, Verdict::NothingToCompare);
-    assert!(r.lines.iter().any(|l| l.text.contains("isn't known")));
+    assert!(r.comparisons[0]
+        .changes
+        .iter()
+        .any(|c| c.note.contains("isn't known")));
 }
 
 #[test]
@@ -114,21 +117,34 @@ fn refuses_codes_that_unpack_to_something_huge() {
 }
 
 #[test]
-fn recognises_pobbin_links() {
-    let raw = |id: &str| Some(format!("https://pobb.in/{id}/raw"));
-    assert_eq!(pobbin_address("https://pobb.in/aB3_-x"), raw("aB3_-x"));
-    assert_eq!(pobbin_address(" pobb.in/abc/ "), raw("abc"));
+fn recognises_build_links() {
+    let pobbin = |id: &str| Some(("pobb.in", format!("https://pobb.in/{id}/raw")));
+    assert_eq!(link_address("https://pobb.in/aB3_-x"), pobbin("aB3_-x"));
+    assert_eq!(link_address(" pobb.in/abc/ "), pobbin("abc"));
     assert_eq!(
-        pobbin_address("https://pobb.in/u/some-one/abc"),
-        raw("u/some-one/abc")
+        link_address("https://pobb.in/u/some-one/abc"),
+        pobbin("u/some-one/abc")
     );
+    for link in [
+        "https://poe.ninja/poe2/pob/1a2b",
+        "poe.ninja/poe2/pob/1a2b/",
+        "https://poe2.ninja/pob/1a2b",
+    ] {
+        let raw = "https://poe.ninja/poe2/pob/raw/1a2b".to_string();
+        assert_eq!(link_address(link), Some(("poe.ninja", raw)), "{link}");
+    }
     for other in [
         "https://example.com/pobb.in/abc",
         "https://pobb.in.example.com/abc",
         "https://pobb.in/",
         "https://pobb.in/a/../b",
+        "https://poe.ninja/pob/1a2b", // Path of Exile 1
+        "https://poe.ninja/poe2/pob/",
+        "https://poe.ninja/poe2/pob/a/../b",
+        "https://poe.ninja.example.com/poe2/pob/1a2b",
+        "https://maxroll.gg/poe2/pob/1a2b",
         "eNabc",
     ] {
-        assert_eq!(pobbin_address(other), None, "{other}");
+        assert_eq!(link_address(other), None, "{other}");
     }
 }

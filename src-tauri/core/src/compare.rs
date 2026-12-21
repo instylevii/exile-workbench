@@ -1,5 +1,5 @@
 use crate::character::{Resistance, Resistances};
-use crate::item::{parse_item, Item};
+use crate::item::{parse_item, Item, Modifier, Rarity};
 use regex::Regex;
 use serde::Serialize;
 use std::sync::LazyLock;
@@ -30,7 +30,6 @@ pub enum Kind {
     Warn,
     Info,
     Muted,
-    Head,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,11 +45,38 @@ fn line(text: impl Into<String>, kind: Kind) -> Line {
     }
 }
 
+/// One stat that would change.
+#[derive(Debug, Clone, Serialize)]
+pub struct Change {
+    pub stat: String,
+    /// How much, such as "+12%".
+    pub amount: String,
+    /// What the character's total would become, or why it doesn't count.
+    pub note: String,
+    pub kind: Kind,
+}
+
+/// The item against what is worn in one slot.
+#[derive(Debug, Clone, Serialize)]
+pub struct Comparison {
+    pub slot: &'static str,
+    pub name: String,
+    pub rarity: Rarity,
+    pub verdict: Verdict,
+    pub changes: Vec<Change>,
+    /// Modifiers on the worn item only, that have no effect on the verdict.
+    pub lost: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {
     pub verdict: Verdict,
     pub name: String,
+    pub rarity: Rarity,
+    pub properties: Vec<(String, String)>,
+    pub mods: Vec<Modifier>,
     pub slots: Vec<&'static str>,
+    pub comparisons: Vec<Comparison>,
     pub lines: Vec<Line>,
     /// The copied text, so the item can be saved as equipped later.
     pub text: String,
@@ -68,8 +94,13 @@ fn suffix(stat: &str) -> &'static str {
     }
 }
 
-fn compare(new: &Item, old: &Item, resistances: &Resistances) -> (Verdict, Vec<Line>) {
-    let mut lines = vec![];
+fn compare(
+    slot: &'static str,
+    new: &Item,
+    old: &Item,
+    resistances: &Resistances,
+) -> (Comparison, bool) {
+    let mut changes = vec![];
     let (mut gains, mut losses, mut risks) = (0, 0, 0);
     let mut unknown_damage = false;
 
@@ -92,19 +123,20 @@ fn compare(new: &Item, old: &Item, resistances: &Resistances) -> (Verdict, Vec<L
         if diff == 0.0 {
             continue;
         }
-        let mut label = format!("{stat}: {diff:+}{}", suffix(stat));
+        let mut amount = format!("{diff:+}{}", suffix(stat));
+        let mut total_change = String::new();
         let mut note = "";
         let mut kind = if diff > 0.0 { Kind::Good } else { Kind::Bad };
 
         if stat == "DPS" && old.estimated {
-            note = " (estimated)";
+            note = "estimated";
             match old.stat(stat) {
                 Some(dps) if diff.abs() <= dps * ESTIMATE_MARGIN => {
-                    (kind, note) = (Kind::Muted, " (estimated, too close to call)");
+                    (kind, note) = (Kind::Muted, "too close to call");
                 }
                 None => {
-                    label = format!("DPS: {diff}");
-                    (kind, note) = (Kind::Muted, ", but your weapon's isn't known. Copy it in game and click \"Equipped in\".");
+                    amount = diff.to_string();
+                    (kind, note) = (Kind::Muted, "your weapon's isn't known");
                     unknown_damage = true;
                 }
                 _ => {}
@@ -113,7 +145,7 @@ fn compare(new: &Item, old: &Item, resistances: &Resistances) -> (Verdict, Vec<L
         if let Some(element) = stat.strip_suffix(" res") {
             let total = resistances.get(element);
             if let Resistance::Total(t) = total {
-                label = format!("{stat}: {t}% → {}%", t + diff);
+                total_change = format!("{t}% → {}%", t + diff);
             }
             if element == "Chaos" {
                 if diff < 0.0 {
@@ -121,16 +153,14 @@ fn compare(new: &Item, old: &Item, resistances: &Resistances) -> (Verdict, Vec<L
                 }
             } else {
                 match total {
-                    Resistance::Capped if diff < 0.0 => (kind, note) = (Kind::Warn, " (may uncap)"),
-                    Resistance::Capped => (kind, note) = (Kind::Muted, " (already capped)"),
+                    Resistance::Capped if diff < 0.0 => (kind, note) = (Kind::Warn, "may uncap"),
+                    Resistance::Capped => (kind, note) = (Kind::Muted, "capped"),
                     Resistance::Total(t) if diff < 0.0 && t + diff >= ELEMENTAL_CAP => {
-                        (kind, note) = (Kind::Muted, " (still capped)")
+                        (kind, note) = (Kind::Muted, "capped")
                     }
-                    Resistance::Total(_) if diff < 0.0 => {
-                        (kind, note) = (Kind::Warn, " (below 75% cap)")
-                    }
+                    Resistance::Total(_) if diff < 0.0 => (kind, note) = (Kind::Warn, "uncapped"),
                     Resistance::Total(t) if t >= ELEMENTAL_CAP => {
-                        (kind, note) = (Kind::Muted, " (already capped)")
+                        (kind, note) = (Kind::Muted, "capped")
                     }
                     _ => {}
                 }
@@ -143,15 +173,19 @@ fn compare(new: &Item, old: &Item, resistances: &Resistances) -> (Verdict, Vec<L
             Kind::Warn => risks += 1,
             _ => {}
         }
-        let mark = if kind == Kind::Warn { "⚠ " } else { "" };
-        lines.push(line(format!("{mark}{label}{note}"), kind));
-    }
-
-    for text in new.other.iter().filter(|m| !old.other.contains(m)) {
-        lines.push(line(format!("Not scored, gains: {text}"), Kind::Muted));
-    }
-    for text in old.other.iter().filter(|m| !new.other.contains(m)) {
-        lines.push(line(format!("Not scored, loses: {text}"), Kind::Muted));
+        let join = if total_change.is_empty() || note.is_empty() {
+            ""
+        } else {
+            ", "
+        };
+        changes.push(Change {
+            stat: stat
+                .replace(" res", " Resistance")
+                .replace(" speed", " Speed"),
+            amount,
+            note: format!("{total_change}{join}{note}"),
+            kind,
+        });
     }
 
     let verdict = match (risks, gains, losses) {
@@ -162,7 +196,16 @@ fn compare(new: &Item, old: &Item, resistances: &Resistances) -> (Verdict, Vec<L
         (0, 0, 1..) => Verdict::Skip,
         _ => Verdict::NoChange,
     };
-    (verdict, lines)
+    let lost = old.other.iter().filter(|m| !new.other.contains(m));
+    let comparison = Comparison {
+        slot,
+        name: old.name.clone(),
+        rarity: old.rarity,
+        verdict,
+        changes,
+        lost: lost.cloned().collect(),
+    };
+    (comparison, unknown_damage)
 }
 
 /// Builds the report for a copied item, or `None` if the text isn't an item.
@@ -174,6 +217,7 @@ pub fn report(
 ) -> Option<Report> {
     let item = parse_item(text)?;
     let mut lines = vec![];
+    let mut comparisons = vec![];
     let mut verdict = Verdict::NotScored;
 
     if item.unidentified {
@@ -185,36 +229,45 @@ pub fn report(
         if !danger.is_empty() {
             verdict = Verdict::Risky;
         }
-        lines.extend(danger.iter().map(|m| line(format!("⚠ {m}"), Kind::Warn)));
+        lines.extend(danger.iter().map(|m| line(m.as_str(), Kind::Warn)));
         lines.extend(safe.iter().map(|m| line(m.as_str(), Kind::Info)));
     } else {
-        let mut best = None;
+        let mut unknown_damage = false;
         for slot in &item.slots {
             let Some(old) = equipped(slot) else {
                 continue;
             };
-            let (result, details) = compare(&item, &old, resistances);
-            lines.push(line(format!("vs {slot}: {}", old.name), Kind::Head));
-            lines.extend(details);
-            best = best.max(Some(result));
+            let (comparison, unknown) = compare(slot, &item, &old, resistances);
+            comparisons.push(comparison);
+            unknown_damage |= unknown;
         }
+        let best = comparisons.iter().map(|c| c.verdict).max();
         verdict = best.unwrap_or(Verdict::NothingToCompare);
+        if unknown_damage {
+            let text = "Copy your weapon in game and click \"Set as\" to compare its damage.";
+            lines.push(line(text, Kind::Muted));
+        }
         if best.is_none() {
-            for (name, value) in &item.stats {
-                lines.push(line(format!("{name}: {value}{}", suffix(name)), Kind::Info));
-            }
-            lines.extend(item.other.iter().map(|m| line(m.as_str(), Kind::Muted)));
             lines.push(line("No equipped item known for this slot.", Kind::Muted));
         }
         if item.stat("Chaos res").is_none() && !item.slots[0].starts_with("weapon") {
-            lines.push(line("⚠ No chaos resistance on this item", Kind::Warn));
+            lines.push(line("No Chaos Resistance on this item", Kind::Warn));
         }
     }
 
     Some(Report {
         verdict,
         name: item.name,
+        rarity: item.rarity,
+        properties: item.properties,
+        // Without a slot, the modifiers are already in `lines`.
+        mods: if item.slots.is_empty() {
+            vec![]
+        } else {
+            item.mods
+        },
         slots: item.slots,
+        comparisons,
         lines,
         text: text.to_string(),
     })

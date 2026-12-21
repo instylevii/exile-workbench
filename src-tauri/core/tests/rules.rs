@@ -1,4 +1,4 @@
-use workbench_core::{parse_item, report, Report, Resistances, Verdict};
+use workbench_core::{parse_item, report, Kind, Report, Resistances, Verdict};
 
 const CHARACTER: &str = "| Fire res | Capped |\n| Cold res | 75% (100%) |\n| Lightning res | 80% |\n| **Chaos res** | **4% ⚠** |";
 const BASE: [&str; 3] = [
@@ -77,11 +77,17 @@ fn losing_chaos_resistance_is_risky() {
         "+5 to Strength and Dexterity",
     ]));
     assert_eq!(r.verdict, Verdict::Risky);
-    let text: Vec<_> = r.lines.iter().map(|l| l.text.as_str()).collect();
-    assert!(text.contains(&"⚠ Chaos res: 4% → 0%"), "{text:?}");
-    assert!(
-        text.contains(&"Cold res: 100% → 75% (still capped)"),
-        "{text:?}"
+    let changes: Vec<_> = r.comparisons[0]
+        .changes
+        .iter()
+        .map(|c| (c.stat.as_str(), c.amount.as_str(), c.note.as_str(), c.kind))
+        .collect();
+    assert_eq!(
+        changes[..2],
+        [
+            ("Chaos Resistance", "-4%", "4% → 0%", Kind::Warn),
+            ("Cold Resistance", "-25%", "100% → 75%, capped", Kind::Muted),
+        ]
     );
 }
 
@@ -141,4 +147,111 @@ fn chaos_map_modifier_is_flagged() {
     let r = check(map);
     assert_eq!(r.verdict, Verdict::Risky);
     assert!(r.lines[0].text.contains("Chaos"));
+}
+
+#[test]
+fn lists_unscored_modifiers_that_would_be_lost() {
+    let rarity = "10% increased Rarity of Items found";
+    let old = ring(&[rarity, "+38 to maximum Life"]);
+    let r = report(
+        &equipped_ring(),
+        &Resistances::default(),
+        |slot| match slot {
+            "ring-2" => parse_item(&old),
+            _ => None,
+        },
+    )
+    .unwrap();
+    assert_eq!(r.comparisons[0].slot, "ring-2");
+    assert_eq!(r.comparisons[0].lost, [rarity]);
+    assert_eq!(r.mods.len(), 5);
+}
+
+#[test]
+fn reads_tiers_from_an_advanced_copy() {
+    let ring = |mods: &str| {
+        let text = format!("Item Class: Rings\nRarity: Rare\nTest Loop\nRuby Ring\n--------\nItem Level: 77\n--------\n{mods}");
+        workbench_core::parse_item(&text).unwrap()
+    };
+    use workbench_core::ModifierKind::*;
+    let advanced = ring(
+        "{ Implicit Modifier — Fire }\n+30(20-30)% to Fire Resistance (implicit)\n--------\n\
+         { Prefix Modifier \"Stalwart\" (Tier: 5) — Life }\n+43(40-59) to maximum Life\n\
+         { Suffix Modifier \"of the Prefix\" (Tier: 4) }\n+26(26-30)% to Cold Resistance",
+    );
+    let found: Vec<_> = advanced
+        .mods
+        .iter()
+        .map(|m| (m.text.as_str(), m.kind, m.tier))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("+30% to Fire Resistance", Implicit, None),
+            ("+43 to maximum Life", Prefix, Some(5)),
+            ("+26% to Cold Resistance", Suffix, Some(4)),
+        ]
+    );
+
+    let mut plain =
+        ring("+30% to Fire Resistance (implicit)\n--------\n+43 to maximum Life\n+27% to Cold Resistance");
+    assert_eq!(plain.mods[0].kind, Implicit);
+    plain.mods.iter_mut().for_each(|m| m.tier = None);
+    plain.copy_tiers(&advanced);
+    assert_eq!(plain.mods[1].tier, Some(5));
+    assert_eq!(plain.mods[2].tier, None, "a different roll");
+}
+
+#[test]
+fn works_out_tiers_from_rolls_only_when_certain() {
+    let tiers = |rarity: &str, base: &str, extra: &str, mods: &str| -> Vec<_> {
+        let text = format!("Item Class: Rings\nRarity: {rarity}\nTest\n{base}\n--------\n{extra}\n--------\nItem Level: 77\n--------\n{mods}");
+        let item = workbench_core::parse_item(&text).unwrap();
+        item.mods.iter().map(|m| m.tier.zip(m.tiers)).collect()
+    };
+    let life = "+188 to maximum Life";
+    let both = "+188 to maximum Life\n39% increased Armour";
+    let body = "Warlord Cuirass";
+    assert_eq!(tiers("Rare", body, "", life), [Some((3, 13))]);
+    // A single modifier can give both of these, so the life could be two added together.
+    assert_eq!(tiers("Rare", body, "", both), [None, None]);
+    assert_eq!(tiers("Unique", body, "", life), [None]);
+    let quality = "Quality (Life Modifiers): +20% (augmented)";
+    assert_eq!(
+        tiers("Rare", "Ruby Ring", quality, "+43 to maximum Life"),
+        [None]
+    );
+    assert_eq!(
+        tiers("Rare", "Ruby Ring", "", "+43 to maximum Life"),
+        [Some((5, 8))]
+    );
+    assert_eq!(
+        tiers("Rare", "Ruby Ring", "", "+900 to maximum Life"),
+        [None]
+    );
+}
+
+#[test]
+fn lists_an_advanced_copy_in_the_games_order() {
+    let text = "Item Class: Body Armours\nRarity: Rare\nTest Guardian\nWarlord Cuirass\n--------\nQuality: +20% (augmented)\nArmour: 1042 (augmented)\n--------\nItem Level: 82\n--------\n{ Suffix Modifier \"of the Penguin\" (Tier: 6) }\n+18(16-20)% to Cold Resistance\n{ Prefix Modifier \"Crocodile's\" (Tier: 1) }\n39(39-42)% increased Armour\n+49(42-49) to maximum Life\n{ Fractured Prefix Modifier \"Duchess'\" }\n+53(51-53) to Spirit\n{ Implicit Modifier }\n+25(15-25)% of Armour also applies to Elemental Damage";
+    let item = parse_item(text).unwrap();
+    let shown: Vec<_> = item.mods.iter().map(|m| m.ranged.as_deref()).collect();
+    assert_eq!(
+        shown,
+        [
+            Some("+25(15-25)% of Armour also applies to Elemental Damage"),
+            Some("+53(51-53) to Spirit"),
+            Some("39(39-42)% increased Armour"),
+            Some("+49(42-49) to maximum Life"),
+            Some("+18(16-20)% to Cold Resistance"),
+        ]
+    );
+    assert!(item.mods[1].fractured);
+    assert_eq!(item.mods[2].part, item.mods[3].part);
+    let first: Vec<_> = item.properties.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(first, ["Item Level", "Quality", "Armour"]);
+
+    let unique = parse_item("Item Class: Helmets\nRarity: Unique\nBlood Price\nFierce Greathelm\n--------\nItem Level: 81\n--------\n{ Unique Modifier }\n+200(180-220) to maximum Life\n{ Unique Modifier }\nBlood Magic — Unscalable Value\n--------\nFlavour").unwrap();
+    assert_eq!(unique.mods[0].kind, workbench_core::ModifierKind::Unique);
+    assert_eq!(unique.mods[1].text, "Blood Magic");
 }

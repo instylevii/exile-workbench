@@ -28,8 +28,8 @@ pub async fn check_for_update(app: AppHandle) -> Result<Option<String>, String> 
     if old != version {
         if let Some(item) = state.update_item.lock().unwrap().as_ref() {
             let _ = item.set_text(match &version {
-                Some(v) => format!("Update available: v{v}"),
-                None => "Check for updates".into(),
+                Some(v) => format!("Update Available: v{v}"),
+                None => "Check for Updates".into(),
             });
         }
         let _ = app.emit("settings-changed", ());

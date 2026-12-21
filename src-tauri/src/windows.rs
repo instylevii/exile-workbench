@@ -3,16 +3,22 @@
 //! Don't mix these with WebviewWindow::show/hide: Tauri would lose track of the state.
 
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewWindow};
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT, RECT};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_ESCAPE, VK_LBUTTON,
+    VK_RBUTTON,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, SetWindowPos,
-    ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
+    GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+    PeekMessageW, SetWindowPos, ShowWindow, HWND_TOPMOST, MSG, PM_REMOVE, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WM_HOTKEY,
 };
 
 const CURSOR_GAP: f64 = 24.0;
+const CLOSE_HOTKEY: i32 = 1;
 
 fn handle(window: &WebviewWindow) -> Option<HWND> {
     window.hwnd().ok().map(|h| h.0 as HWND)
@@ -56,10 +62,81 @@ pub fn game_is_active() -> bool {
     let title = String::from_utf16_lossy(&title[..title_length.max(0) as usize]);
     program.starts_with("pathofexile") && title.starts_with("Path of Exile 2")
 }
+
 pub fn cursor() -> (i32, i32) {
     let mut point = POINT { x: 0, y: 0 };
     unsafe { GetCursorPos(&mut point) };
     (point.x, point.y)
+}
+
+/// Keeps Esc for this app until dropped, so the game doesn't act on it. The game stays the
+/// active window. Belongs to the thread that made it.
+pub struct ClaimedEsc;
+
+impl ClaimedEsc {
+    /// `None` if another program, or our last popup, still has the key.
+    pub fn new() -> Option<Self> {
+        let window = std::ptr::null_mut();
+        let claimed =
+            unsafe { RegisterHotKey(window, CLOSE_HOTKEY, MOD_NOREPEAT, VK_ESCAPE as u32) };
+        (claimed != 0).then_some(Self)
+    }
+
+    /// Whether it was pressed since the last call.
+    pub fn pressed(&self) -> bool {
+        let mut message = MSG::default();
+        let window = std::ptr::null_mut();
+        unsafe { PeekMessageW(&mut message, window, WM_HOTKEY, WM_HOTKEY, PM_REMOVE) != 0 }
+    }
+}
+
+impl Drop for ClaimedEsc {
+    fn drop(&mut self) {
+        unsafe { UnregisterHotKey(std::ptr::null_mut(), CLOSE_HOTKEY) };
+    }
+}
+
+/// Notices presses of one key or mouse button, without blocking them.
+pub struct Button {
+    code: u16,
+    was_down: bool,
+}
+
+impl Button {
+    fn new(code: u16) -> Self {
+        // Also clears any press from before now. One already held down doesn't count.
+        let was_down = unsafe { GetAsyncKeyState(code as i32) } < 0;
+        Self { code, was_down }
+    }
+
+    pub fn esc() -> Self {
+        Self::new(VK_ESCAPE)
+    }
+
+    pub fn is_down(&self) -> bool {
+        unsafe { GetAsyncKeyState(self.code as i32) < 0 }
+    }
+
+    pub fn mouse() -> [Self; 2] {
+        [VK_LBUTTON, VK_RBUTTON].map(Self::new)
+    }
+
+    /// Whether it was pressed since the last call.
+    pub fn pressed(&mut self) -> bool {
+        let state = unsafe { GetAsyncKeyState(self.code as i32) };
+        let down = state < 0;
+        let tapped = state & 1 != 0; // pressed and let go between two calls
+        let pressed = !self.was_down && (down || tapped);
+        self.was_down = down;
+        pressed
+    }
+}
+
+pub fn cursor_on(window: &WebviewWindow) -> bool {
+    let mut area = RECT::default();
+    let found = handle(window).is_some_and(|h| unsafe { GetWindowRect(h, &mut area) } != 0);
+    let (x, y) = cursor();
+    found && (area.left..area.right).contains(&x) && (area.top..area.bottom).contains(&y)
 }
 
 /// Shows the popup next to `cursor`, kept inside that monitor. Size is in CSS pixels.

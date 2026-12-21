@@ -2,24 +2,33 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import { el, reportCard, type Report } from "./report";
+import {
+  el,
+  itemTitle,
+  modifierTable,
+  propertyRow,
+  slotLabel,
+  titleCase,
+  type Modifier,
+  type Rarity,
+} from "./item";
+import { reportCard, type Report } from "./report";
 
 interface Settings {
   dataFolder: string | null;
   pobBuild: string | null;
-  mode: "auto" | "popup" | "window";
-  popupSeconds: number;
+  mode: "popup" | "both" | "window";
+  textSize: "small" | "medium" | "large";
+  theme: "system" | "light" | "dark";
   checkUpdates: boolean;
   swapped: { buildSaved: number; slots: string[] };
 }
 interface Status {
   settings: Settings;
-  effectiveMode: "popup" | "window";
   dataFolderOk: boolean;
-  buildsFolder: string | null;
+  gameActive: boolean;
   buildSummary: string | null;
   buildError: string | null;
-  buildImported: boolean;
   /** Milliseconds since 1970. */
   buildSaved: number;
   isNew: boolean;
@@ -28,38 +37,41 @@ interface Status {
 }
 interface GearSlot {
   slot: string;
+  /** Its own name if it has one, then its type. */
   name: string | null;
-  stats: [string, number][];
-  other: string[];
+  rarity: Rarity;
+  properties: [string, string][];
+  mods: Modifier[];
   estimated: boolean;
 }
 
 const HISTORY_SIZE = 20;
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
-const items = $("#items");
+const items = $("#history");
 const gear = $("#gear");
 const message = $("#message");
-const seconds = $<HTMLInputElement>("#seconds");
+const importMessage = $("#import-message");
+const textSize = $<HTMLSelectElement>("#text-size");
+const theme = $<HTMLSelectElement>("#theme");
+const systemLight = matchMedia("(prefers-color-scheme: light)");
 const autostart = $<HTMLInputElement>("#autostart");
 const checkUpdates = $<HTMLInputElement>("#check-updates");
-const modes = document.querySelectorAll<HTMLInputElement>("input[name=mode]");
-const slotLabel = (slot: string) => slot.replaceAll("-", " ");
+const mode = $<HTMLSelectElement>("#mode");
 
 let settings: Settings;
-let buildsFolder: string | null = null;
 
-function say(text: string, isError = false) {
-  message.textContent = text;
-  message.className = isError ? "error" : "";
-  message.hidden = !text;
+function say(text: string, isError = false, place = message) {
+  place.textContent = text;
+  place.className = isError ? "error" : "";
+  place.hidden = !text;
 }
 
 /** Runs an action and shows any error instead of failing silently. */
-async function attempt(action: () => Promise<void>) {
+async function attempt(action: () => Promise<void>, place = message) {
   try {
     await action();
   } catch (error) {
-    say(String(error), true);
+    say(String(error), true, place);
   }
 }
 
@@ -74,27 +86,29 @@ function showTab(name: string) {
   if (name === "gear") void attempt(loadGear);
 }
 
+function gearCard({ slot, name, rarity, properties, mods, estimated }: GearSlot) {
+  const slotName = titleCase(slotLabel(slot));
+  if (!name) {
+    const card = el("article", "card");
+    card.append(el("strong", "title", slotName), el("div", "muted", "Nothing saved"));
+    return card;
+  }
+  const card = el("article", `card item ${rarity}`);
+  card.append(itemTitle(name, `${slotName} - `));
+  if (properties.length) {
+    const named = properties.map(([property, value]): [string, string] => [
+      property === "DPS" && estimated ? "DPS (Estimated)" : property,
+      value,
+    ]);
+    card.append(propertyRow(named));
+  }
+  if (mods.length) card.append(modifierTable(mods));
+  return card;
+}
+
 async function loadGear() {
   const slots = await invoke<GearSlot[]>("get_gear");
-  gear.replaceChildren(
-    ...slots.map((slot) => {
-      const card = el("article", "card");
-      card.append(el("strong", "", slotLabel(slot.slot)));
-      if (slot.name) {
-        card.append(
-          el("div", "name", slot.name),
-          ...slot.stats.map(([name, value]) => {
-            const note = name === "DPS" && slot.estimated ? " (estimated)" : "";
-            return el("div", "info", `${name}: ${value}${note}`);
-          }),
-          ...slot.other.map((text) => el("div", "muted", text)),
-        );
-      } else {
-        card.append(el("div", "muted", "Nothing saved"));
-      }
-      return card;
-    }),
-  );
+  gear.replaceChildren(...slots.map(gearCard));
 }
 
 function addReport(report: Report) {
@@ -102,12 +116,12 @@ function addReport(report: Report) {
   const card = reportCard(report);
   const actions = el("div", "actions");
   for (const slot of report.slots) {
-    const button = el("button", "", `Equipped in ${slotLabel(slot)}`);
+    const button = el("button", "", `Set as ${titleCase(slotLabel(slot))}`);
     button.title = "Save this as the item you're wearing in that slot";
     button.addEventListener("click", () =>
       attempt(async () => {
         await invoke("equip", { slot, text: report.text });
-        say(`Saved ${report.name} as ${slotLabel(slot)}.`);
+        say(`${report.name} is now your ${slotLabel(slot)}.`);
       }),
     );
     actions.append(button);
@@ -119,34 +133,50 @@ function addReport(report: Report) {
 
 function describeBuild(status: Status) {
   const { pobBuild, swapped } = status.settings;
-  if (!pobBuild) return "None yet. Items you save by hand are used instead.";
-  const name = status.buildImported ? "Imported" : pobBuild.split(/[\\/]/).pop();
-  if (status.buildError) return `${name}: ${status.buildError}`;
-  if (!status.buildSummary) return `${name}: loading…`;
+  if (!pobBuild) return "None yet. Until you import one, only items you save with “Set as …” are compared.";
+  if (status.buildError) return status.buildError;
+  if (!status.buildSummary) return "Loading…";
   const date = new Date(status.buildSaved).toLocaleDateString(undefined, { dateStyle: "medium" });
   const changes = swapped.buildSaved === status.buildSaved ? swapped.slots.map(slotLabel) : [];
   const since = changes.length ? ` Changed since: ${changes.join(", ")}.` : "";
-  return `${name}: ${status.buildSummary}, ${date}.${since}`;
+  return `${status.buildSummary}, ${date}.${since}`;
+}
+
+function applyAppearance() {
+  const system = systemLight.matches ? "light" : "dark";
+  document.documentElement.dataset.textSize = settings.textSize;
+  document.documentElement.dataset.theme = settings.theme === "system" ? system : settings.theme;
+}
+
+function showWatching(gameActive: boolean) {
+  const watching = $("#watching");
+  watching.textContent = gameActive
+    ? "Ready. Hover over an item in PoE 2 and press Ctrl+C."
+    : "Waiting for PoE 2. Items are only read while it's the active window.";
+  watching.className = gameActive ? "good" : "muted";
 }
 
 async function refresh() {
   const status = await invoke<Status>("get_status");
   settings = status.settings;
+  applyAppearance();
+  showWatching(status.gameActive);
   const folder = $("#folder");
-  folder.textContent = settings.dataFolder ?? "Using the app's own folder.";
+  folder.textContent = settings.dataFolder ?? "The app's own folder.";
   if (!status.dataFolderOk) folder.textContent += " (missing)";
   folder.className = status.dataFolderOk ? "muted" : "bad";
   $("#own-folder").hidden = !settings.dataFolder;
-  buildsFolder = status.buildsFolder;
+  if (!status.dataFolderOk) $<HTMLDetailsElement>("#advanced").open = true;
   const build = $("#build");
   build.textContent = describeBuild(status);
   build.className = status.buildError ? "bad" : "muted";
   $("#stop-build").hidden = !settings.pobBuild;
   if (!gear.hidden) await loadGear();
-  seconds.value = String(settings.popupSeconds);
-  for (const input of modes) input.checked = input.value === settings.mode;
+  textSize.value = settings.textSize;
+  theme.value = settings.theme;
+  mode.value = settings.mode;
   checkUpdates.checked = settings.checkUpdates;
-  $("#version").textContent = `Version ${status.version}`;
+  $("#version").textContent = status.version;
   $("#update").hidden = !status.update;
   $("#update span").textContent = `Version ${status.update} is available. `;
   autostart.checked = await isEnabled();
@@ -165,12 +195,10 @@ async function save(change: Partial<Settings>) {
 for (const button of document.querySelectorAll<HTMLElement>("nav button")) {
   button.addEventListener("click", () => showTab(button.dataset.tab!));
 }
-for (const input of modes) {
-  input.addEventListener("change", () => attempt(() => save({ mode: input.value as Settings["mode"] })));
-}
-seconds.addEventListener("change", () =>
-  attempt(() => save({ popupSeconds: Math.round(seconds.valueAsNumber) || 7 })),
-);
+mode.addEventListener("change", () => attempt(() => save({ mode: mode.value as Settings["mode"] })));
+textSize.addEventListener("change", () => attempt(() => save({ textSize: textSize.value as Settings["textSize"] })));
+theme.addEventListener("change", () => attempt(() => save({ theme: theme.value as Settings["theme"] })));
+systemLight.addEventListener("change", applyAppearance);
 autostart.addEventListener("change", () =>
   attempt(async () => {
     await (autostart.checked ? enable() : disable());
@@ -187,30 +215,58 @@ $("#choose-folder").addEventListener("click", () =>
 $("#own-folder").addEventListener("click", () => attempt(() => save({ dataFolder: null })));
 
 const code = $<HTMLInputElement>("#code");
+const codeStatus = $("#code-status");
 const importButton = $<HTMLButtonElement>("#import button");
+let checks = 0;
+
+/** Says whether what's in the box can be imported, and only then allows it. */
+async function checkCode() {
+  const check = ++checks; // an older answer may arrive after a newer one
+  importButton.disabled = true;
+  say("", false, importMessage);
+  if (!code.value.trim()) {
+    codeStatus.hidden = true;
+    return;
+  }
+  let text: string;
+  let valid = true;
+  try {
+    text = `✓ Valid: ${await invoke<string>("check_import", { text: code.value })}`;
+  } catch (error) {
+    text = `✕ Invalid: ${error}`;
+    valid = false;
+  }
+  if (check !== checks) return;
+  codeStatus.textContent = text;
+  codeStatus.className = valid ? "good" : "bad";
+  codeStatus.hidden = false;
+  importButton.disabled = !valid;
+}
+code.addEventListener("input", () => void checkCode());
+// Right-click pastes, like in Path of Building 2.
+code.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+  void attempt(async () => {
+    code.value = (await invoke<string>("read_clipboard")).trim();
+    code.focus();
+    await checkCode();
+  }, importMessage);
+});
 $("#import").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!code.value.trim()) return say("Paste a pobb.in link or PoB2 export code first.", true);
+  if (importButton.disabled) return;
   importButton.disabled = true;
-  say("Importing…");
+  say("");
+  say("Importing…", false, importMessage);
   await attempt(async () => {
     await invoke("import_build", { text: code.value });
     code.value = "";
+    await checkCode();
     await refresh();
-    say("Build imported. Your gear is in the Gear tab.");
-  });
-  importButton.disabled = false;
+    say("Build imported. Your gear is in the Gear tab.", false, importMessage);
+  }, importMessage);
+  importButton.disabled = !code.value; // a failed download can be tried again
 });
-$("#choose-build").addEventListener("click", () =>
-  attempt(async () => {
-    const file = await open({
-      title: "Choose your PoB2 build",
-      defaultPath: settings.pobBuild ?? buildsFolder ?? undefined,
-      filters: [{ name: "PoB2 build", extensions: ["xml"] }],
-    });
-    if (file) await save({ pobBuild: file });
-  }),
-);
 $("#stop-build").addEventListener("click", () => attempt(() => save({ pobBuild: null })));
 
 const checkNow = () =>
@@ -233,12 +289,14 @@ $("#show-licenses").addEventListener("click", () =>
     const licenses = $("#licenses");
     if (!licenses.textContent) licenses.textContent = await (await fetch("/licenses.txt")).text();
     licenses.hidden = !licenses.hidden;
+    $("#show-licenses").textContent = licenses.hidden ? "Show" : "Hide";
   }),
 );
 
 const self = getCurrentWebviewWindow();
 void self.listen("check-updates", checkNow);
 void self.listen<Report>("report", ({ payload }) => addReport(payload));
+void self.listen<boolean>("game-active", ({ payload }) => showWatching(payload));
 void self.listen("settings-changed", () => attempt(async () => void (await refresh())));
 
 showTab("items");
@@ -249,6 +307,6 @@ void attempt(async () => {
     say("Your data folder is missing. Choose it again.", true);
   } else if (status.isNew) {
     showTab("settings");
-    say("Welcome! Paste a pobb.in link or PoB2 export code to load your gear.");
+    say("Welcome! Paste an import code or link to load your gear.");
   }
 });

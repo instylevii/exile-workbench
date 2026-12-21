@@ -6,7 +6,9 @@ use serde::Serialize;
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
-use workbench_core::{parse_item, report, Build, Item, Report, Resistance, Resistances, SLOTS};
+use workbench_core::{
+    parse_item, report, Build, Item, Modifier, Rarity, Report, Resistance, Resistances, SLOTS,
+};
 
 pub fn is_valid(folder: &Path) -> bool {
     folder.join("notes").is_dir()
@@ -31,13 +33,16 @@ fn title(item: &Item) -> &str {
 /// estimate, so a saved copy of the same weapon is used instead when there is one.
 pub fn with_saved_gear(mut build: Build, folder: &Path, swapped: &[String]) -> Build {
     for slot in SLOTS {
-        let Some(saved) = saved_item(folder, slot) else {
+        let Some(mut saved) = saved_item(folder, slot) else {
             continue;
         };
         let same_weapon = slot.starts_with("weapon")
             && build
                 .item(slot)
                 .is_some_and(|i| i.estimated && title(i) == title(&saved));
+        if let (true, Some(old)) = (same_weapon, build.item(slot)) {
+            saved.copy_tiers(old);
+        }
         if same_weapon || swapped.iter().any(|s| s == slot) {
             build.equip(slot, saved);
         }
@@ -84,33 +89,44 @@ pub fn equip(folder: &Path, slot: &str, text: &str) -> Result<(), String> {
         .map_err(|e| format!("Couldn't save {}: {e}", file.display()))
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub struct GearSlot {
     slot: &'static str,
+    /// Its own name if it has one, then its type.
     name: Option<String>,
-    stats: Vec<(String, f64)>,
-    other: Vec<String>,
+    rarity: Rarity,
+    properties: Vec<(String, String)>,
+    mods: Vec<Modifier>,
     /// The weapon damage was worked out, not read from the game.
     estimated: bool,
 }
 
 pub fn gear(folder: &Path, build: Option<&Build>) -> Vec<GearSlot> {
+    // Flasks and charms only come from a build, so there is no empty card for them.
+    let worn = build
+        .into_iter()
+        .flat_map(|b| &b.gear)
+        .map(|(slot, _)| *slot);
+    let extra = worn.filter(|slot| !SLOTS.contains(slot));
     SLOTS
-        .iter()
-        .map(|&slot| {
+        .into_iter()
+        .chain(extra)
+        .map(|slot| {
             let item = equipped(folder, build, slot);
 
-            let estimated = item.as_ref().is_some_and(|i| i.estimated);
-            let (name, stats, other) = match item {
-                Some(i) => (Some(i.name), i.stats, i.other),
-                None => (None, vec![], vec![]),
-            };
-            GearSlot {
-                slot,
-                name,
-                stats,
-                other,
-                estimated,
+            match item {
+                Some(item) => GearSlot {
+                    slot,
+                    name: Some(item.name),
+                    rarity: item.rarity,
+                    properties: item.properties,
+                    mods: item.mods,
+                    estimated: item.estimated,
+                },
+                None => GearSlot {
+                    slot,
+                    ..GearSlot::default()
+                },
             }
         })
         .collect()
@@ -118,7 +134,7 @@ pub fn gear(folder: &Path, build: Option<&Build>) -> Vec<GearSlot> {
 
 /// Writes the synced build as Markdown, so AI assistants see the current character too.
 /// Only touches the file when something changed, to keep Git quiet.
-pub fn write_summary(folder: &Path, build: &Build, source: &str) -> Result<(), String> {
+pub fn write_summary(folder: &Path, build: &Build) -> Result<(), String> {
     let total = |r: Resistance| match r {
         Resistance::Total(t) => format!("{t}%"),
         _ => "Unknown".into(),
@@ -126,7 +142,7 @@ pub fn write_summary(folder: &Path, build: &Build, source: &str) -> Result<(), S
     let r = &build.resistances;
     let mut text = format!(
         "# Current Build\n\n\
-         Written by Exile Workbench from the Path of Building 2 build `{source}`. Don't edit: changes are overwritten.\n\n\
+         Written by Exile Workbench from your imported Path of Building 2 build. Don't edit: changes are overwritten.\n\n\
          | | |\n|---|---|\n| Level | {} |\n| Class | {} |\n\n\
          Resistances are totals before the cap.\n\n\
          | Fire | Cold | Lightning | Chaos |\n|---|---|---|---|\n| {} | {} | {} | {} |\n\n## Gear\n",

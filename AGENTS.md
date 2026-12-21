@@ -10,10 +10,11 @@ These rules are for every AI assistant. Change them here, not in tool-specific f
 | `src-tauri/core/` | Item parsing and comparison rules. Pure Rust: no UI, OS or file access |
 | `src-tauri/src/lib.rs` | App setup, clipboard watcher, tray, commands |
 | `src-tauri/core/data/weapons.tsv` | Weapon damage by type, made by `scripts/weapons.mjs` |
+| `src-tauri/core/data/mods.tsv`, `bases.tsv` | Modifier tiers and item types, made by `scripts/mods.mjs` |
 | `src-tauri/src/data.rs` | The only code that touches the data folder |
-| `src-tauri/src/import.rs` | Importing from pobb.in links and export codes |
+| `src-tauri/src/import.rs` | Importing from import codes, and pobb.in and poe.ninja links |
 | `src-tauri/src/windows.rs` | Showing windows without taking focus from the game |
-| `src/` | Interface: `main.ts` (window), `popup.ts` (overlay), `report.ts` (shared) |
+| `src/` | Interface: `main.ts` (window), `popup.ts` (overlay), `report.ts` and `item.ts` (shared) |
 
 ## Data folder contract
 
@@ -23,20 +24,31 @@ By default this is `data` next to the app's settings. Users can choose their own
 - `notes/gear/<slot>.txt`: read and write. Raw item text as copied from the game.
 - `notes/current-build.md`: written when the build or gear changes, for AI assistants to read.
 
-The build is either a PoB2 save file the user chose, which is read only, or `imported-build.xml` next to the settings. When set, it replaces `character.md` and `notes/gear/`, except for:
+The build is `imported-build.xml` next to the settings. When set, it replaces `character.md` and `notes/gear/`, except for:
 
-- slots changed with "Equipped in" since that build was saved
+- slots changed with "Set as" since that build was imported
 - a saved copy of the same weapon, because builds don't include weapon damage and ours is an estimate
+
+## Names
+
+Use one name for each thing, in the app, its messages and the docs:
+
+- **import code**: the text PoB2 generates to share a build. Not "export code" or "build code".
+- **data folder**: where gear is saved.
+- **Overlay**, **Overlay and App** and **App**: where item results show, in Settings and the tray. The code calls the overlay `popup`.
+- **Set as …**: the button that saves an item as the one you're wearing.
+
+Use Title Case for headings, setting names, options, buttons and menu items. Use sentence case for sentences, such as notes and messages.
 
 ## Rules
 
-- **Follow [GGG's third-party rules](https://www.pathofexile.com/developer/docs#policy):** read the clipboard only, once per copy, and only while the game is the active window. Never send input to the game, read its memory or automate play.
+- **Follow [GGG's third-party rules](https://www.pathofexile.com/developer/docs#policy):** read the clipboard only, once per copy, and only while the game is the active window. The one other read is when the user right-clicks the Import Code box. While the overlay is open it may claim Esc and watch for clicks. Never block clicks or any other key. Never send input to the game, read its memory or automate play.
 - **Never take focus from the game** when showing results.
 - Don't use GGG's undocumented endpoints or another app's OAuth client. Direct character sync needs our own registered client.
 - New rules go in `core` with a test. Real item text makes the best test case.
 - Item text is untrusted: show it with `textContent`, never `innerHTML`.
 - Don't guess game numbers or item formats. Ask for a real copied item.
-- The app only goes online for updates (`updates.rs`) and for a pobb.in link the user just pasted (`import.rs`). Never install an update without a click, and never fetch builds in the background.
+- The app only goes online for updates (`updates.rs`) and for a pobb.in or poe.ninja link the user just pasted (`import.rs`). Check a site's terms before adding it: Maxroll's don't allow automated downloads without permission. Never install an update without a click, and never fetch builds in the background.
 - Credit code or data taken from other projects in `THIRD-PARTY.md`.
 - This repo is public: no real names, emails, PC paths, keys or personal builds in code, tests or commits.
 - Keep dependencies few, and ask before adding one.
@@ -51,7 +63,7 @@ To test without touching real settings, set `EXILE_WORKBENCH_CONFIG` to a scratc
 
 ## After a game patch
 
-Update Path of Building 2, run `node scripts/weapons.mjs "<PoB2 folder>"` and check the changes to `weapons.tsv`.
+Update Path of Building 2, run `node scripts/weapons.mjs "<PoB2 folder>"` and `node scripts/mods.mjs "<PoB2 folder>"`, and check the changes in `src-tauri/core/data/`.
 
 ## Releasing
 

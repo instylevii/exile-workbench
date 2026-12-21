@@ -5,12 +5,12 @@ mod updates;
 mod windows;
 
 use serde::Serialize;
-use settings::{Mode, Settings};
+use settings::{Mode, Settings, Theme};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
@@ -18,13 +18,14 @@ use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
 use workbench_core::Build;
 
 const POLL: Duration = Duration::from_millis(150);
-const BUILD_POLL: Duration = Duration::from_secs(2);
+const GAME_POLL: Duration = Duration::from_secs(1);
+const INPUT_POLL: Duration = Duration::from_millis(15);
 
-/// The synced PoB2 build. Keeps the last good copy if the file can't be read for a moment.
+/// The imported build. Keeps the last good copy if the file can't be read.
 #[derive(Default)]
 struct Synced {
     build: Option<Arc<Build>>,
-    /// The file and time it was read from, to notice when PoB2 saves again.
+    /// The file and time it was read from, to notice a new import.
     version: Option<(PathBuf, SystemTime)>,
     error: Option<String>,
 }
@@ -45,7 +46,7 @@ struct App {
     synced: Mutex<Synced>,
     /// Where the cursor was when the last item was copied.
     cursor: Mutex<(i32, i32)>,
-    /// Goes up with each popup, so an old hide timer can't close a newer one.
+    /// Goes up when a popup opens or closes, so an old one can't close a newer one.
     popup_id: AtomicU64,
     mode_items: Mutex<Vec<(Mode, CheckMenuItem<Wry>)>>,
     /// The newer version that can be installed, if any.
@@ -84,31 +85,17 @@ impl App {
 #[serde(rename_all = "camelCase")]
 struct Status {
     settings: Settings,
-    /// What Automatic currently resolves to.
-    effective_mode: Mode,
     data_folder_ok: bool,
-    /// Where PoB2 keeps its builds, to open the file picker there.
-    builds_folder: Option<PathBuf>,
-    /// For example "level 82 Master at Arms".
+    /// Items are only read while this is true.
+    game_active: bool,
+    /// For example "Level 82 Master at Arms".
     build_summary: Option<String>,
     build_error: Option<String>,
-    /// The build came from a link or code, not a file PoB2 keeps up to date.
-    build_imported: bool,
     build_saved: u64,
     /// Nothing is set up yet.
     is_new: bool,
     version: String,
     update: Option<String>,
-}
-
-fn effective_mode(app: &AppHandle) -> Mode {
-    match app.state::<App>().settings().mode {
-        Mode::Auto => match app.available_monitors() {
-            Ok(m) if m.len() > 1 => Mode::Window,
-            _ => Mode::Popup,
-        },
-        mode => mode,
-    }
 }
 
 fn data_folder(state: &App) -> Result<PathBuf, String> {
@@ -132,15 +119,10 @@ fn changed(app: &AppHandle) {
 
 /// Keeps `notes/current-build.md` in step with the build and equipped items.
 fn update_summary(state: &App) -> Result<(), String> {
-    let (Some(build), Some(file)) = (state.build(), state.settings().pob_build) else {
-        return Ok(());
-    };
-    let name = if file == state.imported_build() {
-        "imported".into()
-    } else {
-        file.file_name().unwrap_or_default().to_string_lossy()
-    };
-    data::write_summary(&data_folder(state)?, &build, &name)
+    match state.build() {
+        Some(build) => data::write_summary(&data_folder(state)?, &build),
+        None => Ok(()),
+    }
 }
 
 fn read_build(file: &Path) -> Result<(Build, SystemTime), String> {
@@ -152,21 +134,19 @@ fn read_build(file: &Path) -> Result<(Build, SystemTime), String> {
     Ok((build, saved))
 }
 
-/// Loads the chosen build if it is new or has been saved since. Returns whether anything changed.
-fn sync_build(app: &AppHandle) -> bool {
+/// Loads the imported build if it is new.
+fn sync_build(app: &AppHandle) {
     let state = app.state::<App>();
     let Some(file) = state.settings().pob_build else {
-        let old = std::mem::take(&mut *state.synced.lock().unwrap());
-        return old.version.is_some() || old.error.is_some();
+        *state.synced.lock().unwrap() = Synced::default();
+        return;
     };
     let saved = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
     {
         let mut synced = state.synced.lock().unwrap();
-        if synced.version.as_ref().map(|(f, _)| f) != Some(&file) {
-            synced.build = None; // a different build was chosen
-        }
         if saved.is_some() && synced.version == saved.map(|s| (file.clone(), s)) {
-            return synced.error.take().is_some();
+            synced.error = None;
+            return;
         }
     }
     match read_build(&file) {
@@ -180,26 +160,13 @@ fn sync_build(app: &AppHandle) -> bool {
             if let Err(e) = update_summary(&state) {
                 eprintln!("{e}");
             }
-            true
         }
-        // PoB2 may be half way through saving, so this is tried again shortly.
-        Err(error) => {
-            let old = state.synced.lock().unwrap().error.replace(error.clone());
-            old != Some(error)
-        }
+        Err(error) => state.synced.lock().unwrap().error = Some(error),
     }
 }
 
-fn watch_build(app: AppHandle) {
-    thread::spawn(move || loop {
-        if sync_build(&app) {
-            changed(&app);
-        }
-        thread::sleep(BUILD_POLL);
-    });
-}
-
 fn hide_popup(app: &AppHandle) {
+    app.state::<App>().popup_id.fetch_add(1, Ordering::SeqCst);
     if let Some(popup) = app.get_webview_window("popup") {
         windows::hide(&popup);
     }
@@ -212,16 +179,28 @@ fn open_main(app: &AppHandle) {
     }
 }
 
+/// Matches the title bar to the theme. The page sets its own colours.
+fn apply_theme(app: &AppHandle, theme: Theme) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.set_theme(match theme {
+            Theme::System => None,
+            Theme::Light => Some(tauri::Theme::Light),
+            Theme::Dark => Some(tauri::Theme::Dark),
+        });
+    }
+}
+
 fn apply_settings(app: &AppHandle, new: Settings) -> Result<(), String> {
     let state = app.state::<App>();
     new.save(&state.settings_file)?;
     for (mode, item) in state.mode_items.lock().unwrap().iter() {
         let _ = item.set_checked(*mode == new.mode);
     }
-    *state.settings.lock().unwrap() = new;
-    if effective_mode(app) == Mode::Window {
+    if new.mode == Mode::Window {
         hide_popup(app);
     }
+    apply_theme(app, new.theme);
+    *state.settings.lock().unwrap() = new;
     changed(app);
     Ok(())
 }
@@ -236,20 +215,41 @@ fn on_copied(app: &AppHandle, text: &str) {
     *state.cursor.lock().unwrap() = windows::cursor();
     // The main window always gets it for the history. The popup answers with place_popup.
     let _ = app.emit_to("main", "report", &report);
-    if effective_mode(app) == Mode::Window {
+    let mode = state.settings().mode;
+    if mode != Mode::Popup {
         if let Some(main) = app.get_webview_window("main") {
             windows::show_quietly(&main);
         }
-    } else {
+    }
+    if mode != Mode::Window {
         let _ = app.emit_to("popup", "report", &report);
     }
+}
+
+/// Whether a copy made now would be read. Tests can't start the game, so
+/// EXILE_WORKBENCH_ANY_WINDOW lets them copy from any window.
+fn can_read_items() -> bool {
+    std::env::var_os("EXILE_WORKBENCH_ANY_WINDOW").is_some() || windows::game_is_active()
+}
+
+/// Tells the main window when the game becomes the active window, or stops being it.
+fn watch_game(app: AppHandle) {
+    thread::spawn(move || {
+        let mut last = None;
+        loop {
+            let active = can_read_items();
+            if last != Some(active) {
+                let _ = app.emit_to("main", "game-active", active);
+                last = Some(active);
+            }
+            thread::sleep(GAME_POLL);
+        }
+    });
 }
 
 /// GGG only allows reading the clipboard once per key press by the player. So it is read
 /// only after a copy made while the game is the active window, and ignored otherwise.
 fn watch_clipboard(app: AppHandle) {
-    // Tests can't start the game, so this lets them copy from any window.
-    let any_window = std::env::var_os("EXILE_WORKBENCH_ANY_WINDOW").is_some();
     thread::spawn(move || {
         let mut seen = unsafe { GetClipboardSequenceNumber() };
         loop {
@@ -258,7 +258,7 @@ fn watch_clipboard(app: AppHandle) {
             if now == seen {
                 continue;
             }
-            if !any_window && !windows::game_is_active() {
+            if !can_read_items() {
                 seen = now;
                 continue;
             }
@@ -281,20 +281,16 @@ fn get_status(app: AppHandle, state: State<App>) -> Status {
     };
     let settings = state.settings();
     let folder = data_folder(&state);
-    let documents = app.path().document_dir().unwrap_or_default();
     Status {
-        builds_folder: Some(documents.join("Path of Building (PoE2)").join("Builds"))
-            .filter(|f| f.is_dir()),
-        build_summary: build.map(|b| format!("level {} {}", b.level, b.class)),
+        build_summary: build.map(|b| format!("Level {} {}", b.level, b.class)),
         build_error,
-        build_imported: settings.pob_build.as_ref() == Some(&state.imported_build()),
         build_saved,
         is_new: settings.pob_build.is_none() && folder.as_ref().is_ok_and(|f| !data::has_gear(f)),
         version: app.package_info().version.to_string(),
         update: state.update.lock().unwrap().clone(),
         settings,
-        effective_mode: effective_mode(&app),
         data_folder_ok: folder.is_ok(),
+        game_active: can_read_items(),
     }
 }
 
@@ -311,7 +307,6 @@ fn save_settings(app: AppHandle, state: State<App>, mut settings: Settings) -> R
     if let Some(file) = &settings.pob_build {
         read_build(file)?;
     }
-    settings.popup_seconds = settings.popup_seconds.clamp(2, 60);
     settings.swapped = state.settings().swapped; // only equip() changes this
     let folder_changed = settings.data_folder != state.settings().data_folder;
     apply_settings(&app, settings)?;
@@ -347,18 +342,49 @@ fn equip(app: AppHandle, state: State<App>, slot: String, text: String) -> Resul
     Ok(())
 }
 
+/// Closes the popup on Esc, or on a click that isn't on it. Leaving the game counts too,
+/// so the popup and its claim on Esc don't get in the way of other programs.
+fn close_on_input(app: &AppHandle, is_open: impl Fn() -> bool) {
+    let mut claimed = None;
+    let mut esc = windows::Button::esc();
+    let mut mouse = windows::Button::mouse();
+    let mut last_check = Instant::now();
+    while is_open() {
+        // If Esc can't be claimed it still closes the popup, but the game gets it too.
+        claimed = claimed.or_else(windows::ClaimedEsc::new);
+        thread::sleep(INPUT_POLL);
+        // Everything is asked each time, so nothing is left with an old press.
+        let clicked = mouse.iter_mut().fold(false, |any, b| b.pressed() | any);
+        let esc_pressed = esc.pressed() | claimed.as_ref().is_some_and(|c| c.pressed());
+        let on_popup = || {
+            app.get_webview_window("popup")
+                .is_some_and(|p| windows::cursor_on(&p))
+        };
+        let mut left_game = false;
+        if last_check.elapsed() >= POLL {
+            left_game = !can_read_items();
+            last_check = Instant::now();
+        }
+        if is_open() && (esc_pressed || left_game || (clicked && !on_popup())) {
+            hide_popup(app);
+        }
+    }
+    // Holding Esc would otherwise repeat it into the game.
+    while claimed.is_some() && esc.is_down() {
+        thread::sleep(INPUT_POLL);
+    }
+}
+
 /// Called by the popup page once it has drawn the report and knows its size.
 #[tauri::command]
 fn place_popup(app: AppHandle, state: State<App>, width: f64, height: f64) {
     let cursor = *state.cursor.lock().unwrap();
     windows::show_popup(&app, cursor, width, height);
     let id = state.popup_id.fetch_add(1, Ordering::SeqCst) + 1;
-    let seconds = state.settings().popup_seconds;
     thread::spawn(move || {
-        thread::sleep(Duration::from_secs(seconds));
-        if app.state::<App>().popup_id.load(Ordering::SeqCst) == id {
-            hide_popup(&app);
-        }
+        close_on_input(&app, || {
+            app.state::<App>().popup_id.load(Ordering::SeqCst) == id
+        })
     });
 }
 
@@ -366,9 +392,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let state = app.state::<App>();
     let current = state.settings().mode;
     let modes = [
-        (Mode::Auto, "auto", "Automatic (window if 2+ monitors)"),
-        (Mode::Popup, "popup", "Popup over the game"),
-        (Mode::Window, "window", "Separate window"),
+        (Mode::Popup, "popup", "Overlay"),
+        (Mode::Both, "both", "Overlay and App"),
+        (Mode::Window, "window", "App"),
     ];
     let mut items = vec![];
     for (mode, id, label) in modes {
@@ -378,7 +404,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         ));
     }
     let open = MenuItem::with_id(app, "open", "Open Exile Workbench", true, None::<&str>)?;
-    let update = MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
+    let update = MenuItem::with_id(app, "update", "Check for Updates", true, None::<&str>)?;
     let exit = MenuItem::with_id(app, "exit", "Exit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -415,8 +441,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     let _ = app.emit_to("main", "check-updates", ());
                     return;
                 }
-                "auto" => Mode::Auto,
                 "popup" => Mode::Popup,
+                "both" => Mode::Both,
                 "window" => Mode::Window,
                 _ => return,
             };
@@ -477,13 +503,16 @@ pub fn run() {
             get_gear,
             equip,
             place_popup,
+            import::check_import,
             import::import_build,
+            import::read_clipboard,
             updates::check_for_update,
             updates::install_update
         ])
         .setup(|app| {
             let handle = app.handle().clone();
             build_tray(&handle)?;
+            apply_theme(&handle, handle.state::<App>().settings().theme);
 
             let popup = app.get_webview_window("popup").expect("popup window");
             popup.set_ignore_cursor_events(true)?; // clicks go through to the game
@@ -492,8 +521,15 @@ pub fn run() {
             if !std::env::args().any(|a| a == "--minimized") {
                 open_main(&handle);
             }
-            watch_build(handle.clone());
+            let state = handle.state::<App>();
+            let mut settings = state.settings();
+            if import::adopt_save_file(&mut settings, &state.imported_build()) {
+                let _ = apply_settings(&handle, settings);
+            }
+            sync_build(&handle);
+            changed(&handle); // the page may have asked before the build was loaded
             watch_clipboard(handle.clone());
+            watch_game(handle.clone());
             updates::watch(handle);
             Ok(())
         })

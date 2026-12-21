@@ -7,14 +7,36 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
-    /// Window with two or more monitors, popup with one.
+    /// Settings saved by 0.1.3 and earlier may say "auto", which is gone.
     #[default]
-    Auto,
+    #[serde(alias = "auto")]
     Popup,
+    Both,
     Window,
 }
 
-/// Slots changed since the build was made, by clicking "Equipped in". Their items are in
+/// Colours of the main window. The popup is always dark, to suit the game behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// Whatever Windows uses.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// Text in both the main window and the popup. The sizes are in style.css.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum TextSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+/// Slots changed since the build was made, by clicking "Set as". Their items are in
 /// `notes/gear/`. They only count for the version of the build they were added to.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -28,11 +50,12 @@ pub struct Swapped {
 pub struct Settings {
     /// Where gear is saved. The app's own folder if this isn't set.
     pub data_folder: Option<PathBuf>,
-    /// The build file to take gear and resistances from, imported or saved by PoB2.
+    /// The imported build, to take gear and resistances from.
     pub pob_build: Option<PathBuf>,
     pub swapped: Swapped,
     pub mode: Mode,
-    pub popup_seconds: u64,
+    pub text_size: TextSize,
+    pub theme: Theme,
     /// Look for new versions automatically.
     pub check_updates: bool,
 }
@@ -43,8 +66,9 @@ impl Default for Settings {
             data_folder: None,
             pob_build: None,
             swapped: Swapped::default(),
-            mode: Mode::Auto,
-            popup_seconds: 7,
+            mode: Mode::Popup,
+            text_size: TextSize::Medium,
+            theme: Theme::System,
             check_updates: true,
         }
     }

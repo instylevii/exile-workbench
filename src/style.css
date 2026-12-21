@@ -1,5 +1,8 @@
 :root {
   color-scheme: dark;
+  --line: #3a3d44;
+  --button: #24272d;
+  --hover: #30343c;
   --bg: #111316;
   --card: #1a1c20;
   --info: #e6e6e6;
@@ -8,8 +11,61 @@
   --bad: #f08a8a;
   --warn: #ffc04d;
   --head: #8fb8ff;
-  font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+  --fire: #ff9070;
+  --cold: #7cc4ff;
+  --lightning: #f0d95a;
+  --chaos: #d9a0ff;
+  --life: #ff8fa8;
+  --mana: #a3b0ff;
+  --block: #d8c19a;
+  --strength: #ff6f6f;
+  --dexterity: #a4d943;
+  --intelligence: #7f9cff;
+  --fractured: #d2b978;
+  --normal: #c8c8c8;
+  --magic: #9c9cff;
+  --rare: #ffff77;
+  --unique: #f07a35;
+  font: 15px/1.45 "Segoe UI", system-ui, sans-serif;
   color: var(--info);
+}
+/* These set every text size, in the window and the overlay. There are only three:
+   headings (1.1rem), normal text (1rem) and notes (0.87rem). */
+:root[data-text-size="small"] {
+  font-size: 13px;
+}
+:root[data-text-size="large"] {
+  font-size: 17px;
+}
+/* main.ts sets this. Every text colour is at least 4.5:1 on both backgrounds. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --line: #c4c8cf;
+  --button: #ffffff;
+  --hover: #e6e9ee;
+  --bg: #f3f4f6;
+  --card: #ffffff;
+  --info: #1b1d21;
+  --muted: #5c6068;
+  --good: #1a7a32;
+  --bad: #b3261e;
+  --warn: #8a5a00;
+  --head: #1f5fbf;
+  --fire: #b3401a;
+  --cold: #17699f;
+  --lightning: #755f00;
+  --chaos: #8333b5;
+  --life: #b3214a;
+  --mana: #3f4fc4;
+  --block: #6b5a36;
+  --strength: #b81414;
+  --dexterity: #4a6b00;
+  --intelligence: #2a4fd0;
+  --fractured: #75601d;
+  --normal: #55585e;
+  --magic: #4848c8;
+  --rare: #726300;
+  --unique: #a8480f;
 }
 
 * {
@@ -23,25 +79,33 @@ body {
   background: var(--bg);
 }
 
-nav {
+/* Stays in view, so a message is never scrolled out of sight. */
+header {
   position: sticky;
   top: 0;
+  padding-bottom: 1px;
+  background: var(--bg);
+}
+nav {
   display: flex;
   gap: 4px;
   padding: 8px;
-  background: var(--bg);
 }
 button {
   padding: 5px 12px;
-  border: 1px solid #3a3d44;
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: #24272d;
+  background: var(--button);
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
-button:hover {
-  background: #30343c;
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button:hover:enabled {
+  background: var(--hover);
 }
 button[aria-current="true"] {
   border-color: var(--head);
@@ -55,6 +119,7 @@ main {
   padding: 0 8px 8px;
 }
 #message,
+#import-message,
 #update {
   margin: 0 8px 8px;
   padding: 6px 10px;
@@ -68,54 +133,166 @@ main {
   max-height: 60vh;
   overflow: auto;
   white-space: pre-wrap;
-  font-size: 11px;
+  font-size: 0.87rem;
 }
-#message.error {
+#message.error,
+#import-message.error {
   border-color: var(--bad);
 }
-#settings p {
+#settings {
+  max-width: 44rem;
+}
+#settings #import-message {
+  margin: 8px 0 0;
+}
+#settings p,
+small {
   overflow-wrap: anywhere;
 }
-#settings label {
+/* One setting: its name and a short note on the left, its control on the right. */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.row > span {
+  min-width: 0;
+}
+.row button,
+.row select {
+  flex: none;
+  width: 12rem;
+}
+.row input[type="checkbox"] {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+}
+.buttons {
+  display: grid;
+  gap: 6px;
+}
+small {
   display: block;
-  margin: 4px 0;
+  color: var(--muted);
+}
+small,
+#code-status,
+.properties,
+.group,
+.range,
+.fractured,
+.muted,
+.empty,
+#watching {
+  font-size: 0.87rem;
+}
+#settings #code-status {
+  margin: 6px 0 0;
+}
+small.bad {
+  color: var(--bad);
+}
+details {
+  margin-top: 18px;
+}
+summary {
+  font-size: 1.1rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 #import {
+  padding: 8px 0;
+}
+.field {
   display: flex;
   gap: 6px;
+  margin-top: 6px;
 }
 #code {
   flex: 1;
   min-width: 0;
   padding: 5px 8px;
-  border: 1px solid #3a3d44;
+  border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--card);
   color: inherit;
   font: inherit;
 }
-#settings input[type="number"] {
-  width: 5em;
+select {
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--button);
+  color: inherit;
+  font: inherit;
 }
 h2 {
   margin: 18px 0 4px;
-  font-size: 14px;
+  font-size: 1.1rem;
 }
 
 .card {
   margin-bottom: 8px;
   padding: 8px 12px 10px;
-  border-left: 3px solid var(--accent, #3a3d44);
+  border-left: 3px solid var(--accent, var(--line));
   background: var(--card);
   overflow-wrap: anywhere;
 }
 .verdict {
   color: var(--accent, var(--info));
-  font-size: 18px;
 }
 .verdict,
-#gear strong {
-  text-transform: uppercase;
+.title {
+  display: block;
+  font-size: 1.1rem;
+}
+/* An item in the game's colour for its rarity, on a hint of the same colour. */
+.item {
+  --accent: var(--rarity);
+  background: color-mix(in srgb, var(--rarity) 9%, var(--card));
+}
+.item .title,
+.rarity {
+  color: var(--rarity);
+}
+.normal {
+  --rarity: var(--normal);
+}
+.magic {
+  --rarity: var(--magic);
+}
+.rare {
+  --rarity: var(--rare);
+}
+.unique {
+  --rarity: var(--unique);
+}
+/* One row of equal sections: item level, quality, then armour, DPS and so on. */
+.properties {
+  display: flex;
+  margin-top: 6px;
+  color: var(--muted);
+}
+.properties > div {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  border-left: 1px solid var(--line);
+}
+.properties > div:first-child {
+  padding-left: 0;
+  border: 0;
+}
+.properties b {
+  display: block;
+  color: var(--info);
+  font-size: 1rem;
+  font-weight: 400;
 }
 .upgrade {
   --accent: var(--good);
@@ -145,14 +322,96 @@ h2 {
 .warn {
   color: var(--warn);
 }
+/* Modifiers on the left, then what they could have rolled, then their tier. */
+.mods {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  column-gap: 14px;
+}
+.group,
+.wide {
+  grid-column: 1 / -1;
+}
+.group {
+  margin: 8px 0 2px;
+  border-bottom: 1px solid var(--line);
+}
+.range {
+  max-width: 10rem;
+  text-align: right;
+}
+.tier {
+  min-width: 1.4rem;
+  font-weight: 600;
+  text-align: right;
+}
+.range.top,
+.tier.top {
+  color: var(--good);
+}
+.fractured {
+  padding: 0 5px;
+  border: 1px solid;
+  border-radius: 4px;
+  color: var(--fractured);
+  white-space: nowrap;
+}
+.fire {
+  color: var(--fire);
+}
+.cold {
+  color: var(--cold);
+}
+.lightning {
+  color: var(--lightning);
+}
+.chaos {
+  color: var(--chaos);
+}
+.life {
+  color: var(--life);
+}
+.mana {
+  color: var(--mana);
+}
+.strength {
+  color: var(--strength);
+}
+.dexterity {
+  color: var(--dexterity);
+}
+.intelligence {
+  color: var(--intelligence);
+}
+.block {
+  color: var(--block);
+}
 .muted,
+.group,
+.range,
 .empty {
   color: var(--muted);
 }
-.head {
-  margin-top: 4px;
-  color: var(--head);
+/* The heading of a comparison: the item you wear, and the verdict if there are two. */
+.versus {
+  display: flex;
+  margin-top: 12px;
+  justify-content: space-between;
+  gap: 14px;
+}
+.verdict-text {
+  color: var(--accent, var(--info));
+  white-space: nowrap;
+}
+.amount {
   font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+.notes,
+.closing {
+  margin-top: 8px;
 }
 
 /* The popup window is transparent and sized to #report. */
@@ -161,7 +420,7 @@ h2 {
   overflow: hidden;
 }
 .popup #report {
-  width: 380px;
+  width: 28rem;
 }
 .popup .card {
   margin: 0;

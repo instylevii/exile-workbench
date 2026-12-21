@@ -1,7 +1,9 @@
+use crate::mods;
 use regex::Regex;
+use serde::Serialize;
 use std::sync::LazyLock;
 
-/// Every gear slot. Each is stored as `notes/gear/<slot>.txt` in the data folder.
+/// Every slot that can be compared and saved. Each is stored as `notes/gear/<slot>.txt` in the data folder.
 pub const SLOTS: [&str; 10] = [
     "weapon-1",
     "weapon-2",
@@ -15,13 +17,72 @@ pub const SLOTS: [&str; 10] = [
     "ring-2",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Rarity {
+    #[default]
+    Normal,
+    Magic,
+    Rare,
+    Unique,
+}
+
+impl Rarity {
+    /// From the word after "Rarity:", which builds write in capitals.
+    pub(crate) fn read(word: &str) -> Self {
+        match word.to_lowercase().as_str() {
+            "magic" => Self::Magic,
+            "rare" => Self::Rare,
+            "unique" => Self::Unique,
+            _ => Self::Normal,
+        }
+    }
+}
+
+/// Where a modifier comes from, in the order the game lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Rune,
+    Enchant,
+    Implicit,
+    Prefix,
+    Suffix,
+    /// On a unique item. These have no tiers.
+    Unique,
+    /// Plain copies from the game don't say.
+    #[default]
+    Other,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Modifier {
+    pub text: String,
+    /// The text with what each number could have rolled, like the game shows it:
+    /// "+43(40-59) to maximum Life". Only there when that is known.
+    pub ranged: Option<String>,
+    pub kind: Kind,
+    pub fractured: bool,
+    /// Lines with the same number here are one modifier.
+    pub part: Option<usize>,
+    /// 1 is the best.
+    pub tier: Option<usize>,
+    /// How many tiers there are for this type of item, when known.
+    pub tiers: Option<usize>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Item {
+    /// Its own name if it has one, then its type: "Brood Loop, Ruby Ring".
     pub name: String,
+    pub rarity: Rarity,
     /// Slots this item can go in. Empty for waystones, trial keys, currency and so on.
     pub slots: Vec<&'static str>,
     /// Scored stats, in the order they were found.
     pub stats: Vec<(String, f64)>,
+    /// What belongs to the item itself, such as its quality, armour or DPS. Only for showing.
+    pub properties: Vec<(String, String)>,
+    pub mods: Vec<Modifier>,
     /// Modifiers that are shown but not scored.
     pub other: Vec<String>,
     pub unidentified: bool,
@@ -30,6 +91,36 @@ pub struct Item {
 }
 
 impl Item {
+    /// Fills in missing tiers from another copy of the same item.
+    pub fn copy_tiers(&mut self, from: &Item) {
+        for m in self.mods.iter_mut().filter(|m| m.tier.is_none()) {
+            let same = |o: &&Modifier| o.text.eq_ignore_ascii_case(&m.text);
+            if let Some(other) = from.mods.iter().find(same) {
+                *m = Modifier {
+                    text: std::mem::take(&mut m.text),
+                    ..other.clone()
+                };
+            }
+        }
+        self.sort_mods();
+    }
+
+    /// Puts the modifiers in the game's order: by kind, fractured ones first, and the lines
+    /// of each one together.
+    pub(crate) fn sort_mods(&mut self) {
+        let parts: Vec<_> = self.mods.iter().map(|m| m.part).collect();
+        let mut keyed: Vec<_> = std::mem::take(&mut self.mods)
+            .into_iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let first = m.part.and_then(|_| parts.iter().position(|p| *p == m.part));
+                ((m.kind, !m.fractured, first.unwrap_or(i)), m)
+            })
+            .collect();
+        keyed.sort_by_key(|(key, _)| *key);
+        self.mods = keyed.into_iter().map(|(_, m)| m).collect();
+    }
+
     pub fn stat(&self, name: &str) -> Option<f64> {
         self.stats.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
     }
@@ -61,6 +152,8 @@ re!(
 re!(RANGE, r"(\d+)-(\d+)");
 // Advanced copy shows roll ranges: "+38(30-40) to maximum Life".
 re!(ROLL_RANGE, r"(\d)\([\d.,\s-]+\)");
+// Advanced copy starts each modifier with a line like: { Prefix Modifier "Hale" (Tier: 3) }
+re!(TIER, r"\(Tier: (\d+)\)");
 // Trailing markers such as "(implicit)" or "(rune)".
 re!(MARKER, r"(\s*\([a-z ]+\))+$");
 re!(RESISTANCE, r"^([+-]\d+)% to (.+?) Resistances?$");
@@ -123,7 +216,8 @@ pub fn parse_item(text: &str) -> Option<Item> {
             .trim()
     };
     let class = field("Item Class:");
-    let unique = field("Rarity:") == "Unique";
+    let rarity = Rarity::read(field("Rarity:"));
+    let unique = rarity == Rarity::Unique;
     let names: Vec<&str> = sections[0]
         .iter()
         .filter(|l| !l.starts_with("Item Class:") && !l.starts_with("Rarity:"))
@@ -132,8 +226,11 @@ pub fn parse_item(text: &str) -> Option<Item> {
 
     let mut item = Item {
         name: names.join(", "),
+        rarity,
         slots: slots_for(class),
         stats: vec![],
+        properties: vec![],
+        mods: vec![],
         other: vec![],
         unidentified: text.lines().any(|l| l.trim() == "Unidentified"),
         estimated: false,
@@ -141,10 +238,19 @@ pub fn parse_item(text: &str) -> Option<Item> {
 
     let mut local_defences: Vec<String> = vec![];
     let (mut speed, mut hit) = (0.0, 0.0);
-    let mut mods: Vec<String> = vec![];
     let mut past_item_level = false;
 
     for (i, section) in sections.iter().enumerate().skip(1) {
+        for line in section {
+            if let Some((name, value)) = line.split_once(": ") {
+                let value = value.replace(" (augmented)", "");
+                if name == "Item Level" {
+                    item.properties.insert(0, (name.to_string(), value));
+                } else if name.starts_with("Quality") && !past_item_level {
+                    item.properties.push((name.to_string(), value));
+                }
+            }
+        }
         if section.iter().any(|l| l.starts_with("Item Level:")) {
             past_item_level = true;
             continue;
@@ -172,28 +278,96 @@ pub fn parse_item(text: &str) -> Option<Item> {
         if unique && i == sections.len() - 1 && !has_digit {
             continue;
         }
+        let mut header = Modifier::default();
         for line in section {
-            if line.starts_with('{')
-                || line.starts_with("Note:")
+            if line.starts_with('{') {
+                header = read_header(line);
+                header.part = Some(HEADER_PART + item.mods.len());
+                continue;
+            }
+            if line.starts_with("Note:")
                 || matches!(*line, "Corrupted" | "Mirrored" | "Unidentified")
             {
                 continue;
             }
+            let line = line.trim_end_matches(" — Unscalable Value");
+            let full = MARKER.replace(line, "").into_owned();
             let line = ROLL_RANGE.replace_all(line, "$1");
-            mods.push(MARKER.replace(&line, "").into_owned());
+            let text = MARKER.replace(&line, "").into_owned();
+            let kind = match header.kind {
+                Kind::Other => marked_kind(&line[text.len()..]),
+                kind => kind,
+            };
+            let fractured = header.fractured || line[text.len()..].contains("(fractured)");
+            item.mods.push(Modifier {
+                ranged: (full != text).then_some(full),
+                text,
+                fractured,
+                kind: if unique && kind > Kind::Implicit {
+                    Kind::Unique
+                } else {
+                    kind
+                },
+                ..header.clone()
+            });
         }
     }
 
     if speed > 0.0 && hit > 0.0 {
         item.add("DPS", (hit * speed * 10.0).round() / 10.0);
     }
-    score_mods(&mut item, mods, &local_defences);
+    // Catalysts change what a modifier shows, so its number wouldn't give its tier.
+    let catalyst = text.lines().any(|l| l.starts_with("Quality ("));
+    if matches!(rarity, Rarity::Rare | Rarity::Magic) && !catalyst {
+        mods::add_rolled_tiers(&item.name, &mut item.mods);
+    }
+    score_mods(&mut item, &local_defences);
+    item.sort_mods();
     Some(item)
 }
 
+/// Keeps `Modifier::part` from headers apart from the ones `mods.rs` gives.
+const HEADER_PART: usize = 1 << 20;
+
+fn read_header(line: &str) -> Modifier {
+    let kinds = [
+        ("Prefix", Kind::Prefix),
+        ("Suffix", Kind::Suffix),
+        ("Implicit", Kind::Implicit),
+    ];
+    // Leaves out the modifier's own name, which could contain anything.
+    let start = line.split('"').next().unwrap_or(line);
+    Modifier {
+        kind: kinds
+            .iter()
+            .find(|(name, _)| start.contains(name))
+            .map_or(Kind::Other, |(_, kind)| *kind),
+        fractured: start.contains("Fractured"),
+        tier: TIER.captures(line).and_then(|c| c[1].parse().ok()),
+        ..Modifier::default()
+    }
+}
+
+/// What the markers at the end of a line say about it.
+fn marked_kind(markers: &str) -> Kind {
+    if markers.contains("(rune)") {
+        Kind::Rune
+    } else if markers.contains("(enchant)") {
+        Kind::Enchant
+    } else if markers.contains("(implicit)") {
+        Kind::Implicit
+    } else {
+        Kind::Other
+    }
+}
+
 /// Adds each modifier to the scored stats, or to `other` if it isn't one we score.
-pub(crate) fn score_mods(item: &mut Item, mods: Vec<String>, local_defences: &[String]) {
-    for text in mods {
+/// The item's own stats must be there already.
+pub(crate) fn score_mods(item: &mut Item, local_defences: &[String]) {
+    let own = item.stats.iter().map(|(n, v)| (n.clone(), v.to_string()));
+    item.properties.extend(own);
+    let texts: Vec<String> = item.mods.iter().map(|m| m.text.clone()).collect();
+    for text in texts {
         if !score_mod(item, &text, local_defences) {
             item.other.push(text);
         }
