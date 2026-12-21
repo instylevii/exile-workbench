@@ -1,11 +1,13 @@
 {
   "name": "exile-workbench",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
+  "license": "MIT",
+  "repository": "github:instylevii/exile-workbench",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node scripts/licenses.mjs",
     "tauri": "tauri",
     "test": "cargo test --manifest-path src-tauri/core/Cargo.toml"
   },

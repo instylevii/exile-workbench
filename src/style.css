@@ -54,14 +54,27 @@ button[aria-current="true"] {
 main {
   padding: 0 8px 8px;
 }
-#message {
+#message,
+#update {
   margin: 0 8px 8px;
   padding: 6px 10px;
   border-left: 3px solid var(--head);
   background: var(--card);
 }
+#update {
+  border-color: var(--good);
+}
+#licenses {
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 11px;
+}
 #message.error {
   border-color: var(--bad);
+}
+#settings p {
+  overflow-wrap: anywhere;
 }
 #settings label {
   display: block;

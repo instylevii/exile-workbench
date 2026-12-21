@@ -24,11 +24,28 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
-      - run: npm run tauri build
+      - name: Build and sign the installer
+        run: npm run tauri build -- --config src-tauri/tauri.release.conf.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Publish the release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
-          gh release create $env:GITHUB_REF_NAME $installer.FullName --title "Exile Workbench $env:GITHUB_REF_NAME" --generate-notes
+          $ErrorActionPreference = "Stop"
+          $built = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
+          Copy-Item $built.FullName Exile-Workbench-setup.exe
+          # Installed copies read latest.json to find updates.
+          @{
+            version = $env:GITHUB_REF_NAME.TrimStart("v")
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = @{
+              "windows-x86_64" = @{
+                signature = (Get-Content "$($built.FullName).sig" -Raw).Trim()
+                url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/Exile-Workbench-setup.exe"
+              }
+            }
+          } | ConvertTo-Json -Depth 5 | Set-Content latest.json
+          gh release create $env:GITHUB_REF_NAME Exile-Workbench-setup.exe latest.json --title "Exile Workbench $env:GITHUB_REF_NAME" --generate-notes

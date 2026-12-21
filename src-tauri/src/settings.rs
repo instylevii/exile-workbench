@@ -22,6 +22,8 @@ pub struct Settings {
     pub pob_build: Option<PathBuf>,
     pub mode: Mode,
     pub popup_seconds: u64,
+    /// Look for new versions automatically.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -31,6 +33,7 @@ impl Default for Settings {
             pob_build: None,
             mode: Mode::Auto,
             popup_seconds: 7,
+            check_updates: true,
         }
     }
 }

@@ -3,9 +3,11 @@ members = ["core"]
 
 [package]
 name = "exile-workbench"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Path of Exile 2 desktop toolkit"
+license = "MIT"
+repository = "https://github.com/instylevii/exile-workbench"
 
 [lib]
 name = "exile_workbench_lib"
@@ -23,6 +25,8 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
+# native-tls uses Windows' own encryption, which keeps the app small.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls", "zip"] }
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_System_DataExchange",

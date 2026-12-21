@@ -1,5 +1,6 @@
 mod data;
 mod settings;
+mod updates;
 mod windows;
 
 use serde::Serialize;
@@ -36,6 +37,9 @@ struct App {
     /// Goes up with each popup, so an old hide timer can't close a newer one.
     popup_id: AtomicU64,
     mode_items: Mutex<Vec<(Mode, CheckMenuItem<Wry>)>>,
+    /// The newer version that can be installed, if any.
+    update: Mutex<Option<String>>,
+    update_item: Mutex<Option<MenuItem<Wry>>>,
 }
 
 impl App {
@@ -62,6 +66,8 @@ struct Status {
     /// For example "level 82 Master at Arms".
     build_summary: Option<String>,
     build_error: Option<String>,
+    version: String,
+    update: Option<String>,
 }
 
 fn effective_mode(app: &AppHandle) -> Mode {
@@ -222,6 +228,8 @@ fn get_status(app: AppHandle, state: State<App>) -> Status {
             .filter(|f| f.is_dir()),
         build_summary: build.map(|b| format!("level {} {}", b.level, b.class)),
         build_error,
+        version: app.package_info().version.to_string(),
+        update: state.update.lock().unwrap().clone(),
         settings: state.settings(),
         effective_mode: effective_mode(&app),
         data_folder_ok: data_folder(&state).is_ok(),
@@ -233,7 +241,8 @@ fn save_settings(app: AppHandle, state: State<App>, mut settings: Settings) -> R
     if let Some(folder) = &settings.data_folder {
         if !data::is_valid(folder) {
             return Err(
-                "That folder has no \"notes\" folder. Choose your poe2-helper folder.".into(),
+                "That folder has no \"notes\" folder inside. Create one, or choose another folder."
+                    .into(),
             );
         }
     }
@@ -291,6 +300,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         ));
     }
     let open = MenuItem::with_id(app, "open", "Open Exile Workbench", true, None::<&str>)?;
+    let update = MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
     let exit = MenuItem::with_id(app, "exit", "Exit", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -301,10 +311,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &items[1].1,
             &items[2].1,
             &PredefinedMenuItem::separator(app)?,
+            &update,
             &exit,
         ],
     )?;
     *state.mode_items.lock().unwrap() = items;
+    *state.update_item.lock().unwrap() = Some(update);
 
     TrayIconBuilder::with_id("tray")
         .icon(
@@ -319,6 +331,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             let mode = match event.id().as_ref() {
                 "open" => return open_main(app),
                 "exit" => return app.exit(0),
+                "update" => {
+                    open_main(app);
+                    // The window checks and shows the answer.
+                    let _ = app.emit_to("main", "check-updates", ());
+                    return;
+                }
                 "auto" => Mode::Auto,
                 "popup" => Mode::Popup,
                 "window" => Mode::Window,
@@ -363,11 +381,14 @@ pub fn run() {
             cursor: Mutex::new((0, 0)),
             popup_id: AtomicU64::new(0),
             mode_items: Mutex::new(vec![]),
+            update: Mutex::default(),
+            update_item: Mutex::default(),
         })
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             open_main(app)
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
@@ -377,7 +398,9 @@ pub fn run() {
             save_settings,
             get_gear,
             equip,
-            place_popup
+            place_popup,
+            updates::check_for_update,
+            updates::install_update
         ])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -391,7 +414,8 @@ pub fn run() {
                 open_main(&handle);
             }
             watch_build(handle.clone());
-            watch_clipboard(handle);
+            watch_clipboard(handle.clone());
+            updates::watch(handle);
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -11,6 +11,10 @@
       <button data-tab="gear">Gear</button>
       <button data-tab="settings">Settings</button>
     </nav>
+    <p id="update" hidden>
+      <span></span>
+      <button id="install-update">Install and restart</button>
+    </p>
     <p id="message" role="status" hidden></p>
     <main>
       <section id="items">
@@ -21,7 +25,7 @@
         <h2>Data folder</h2>
         <p id="folder" class="muted"></p>
         <button id="choose-folder">Choose folder…</button>
-        <p class="muted">Your poe2-helper folder. Gear is saved there so it syncs between PCs.</p>
+        <p class="muted">Any folder with a <code>notes</code> folder inside. Gear is saved there.</p>
 
         <h2>Path of Building 2 sync</h2>
         <p id="build" class="muted"></p>
@@ -41,6 +45,16 @@
 
         <h2>Startup</h2>
         <label><input id="autostart" type="checkbox" /> Start with Windows, in the tray</label>
+
+        <h2>Updates</h2>
+        <p id="version" class="muted"></p>
+        <label><input id="check-updates" type="checkbox" /> Check GitHub for updates automatically</label>
+        <button id="check-now">Check for updates</button>
+
+        <h2>About</h2>
+        <p class="muted">Not affiliated with or endorsed by Grinding Gear Games in any way.</p>
+        <button id="show-licenses">Open source licences</button>
+        <pre id="licenses" tabindex="0" hidden></pre>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>

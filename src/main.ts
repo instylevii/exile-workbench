@@ -9,6 +9,7 @@ interface Settings {
   pobBuild: string | null;
   mode: "auto" | "popup" | "window";
   popupSeconds: number;
+  checkUpdates: boolean;
 }
 interface Status {
   settings: Settings;
@@ -17,6 +18,8 @@ interface Status {
   buildsFolder: string | null;
   buildSummary: string | null;
   buildError: string | null;
+  version: string;
+  update: string | null;
 }
 interface GearSlot {
   slot: string;
@@ -33,6 +36,7 @@ const gear = $("#gear");
 const message = $("#message");
 const seconds = $<HTMLInputElement>("#seconds");
 const autostart = $<HTMLInputElement>("#autostart");
+const checkUpdates = $<HTMLInputElement>("#check-updates");
 const modes = document.querySelectorAll<HTMLInputElement>("input[name=mode]");
 const slotLabel = (slot: string) => slot.replaceAll("-", " ");
 
@@ -122,6 +126,10 @@ async function refresh() {
   if (!gear.hidden) await loadGear();
   seconds.value = String(settings.popupSeconds);
   for (const input of modes) input.checked = input.value === settings.mode;
+  checkUpdates.checked = settings.checkUpdates;
+  $("#version").textContent = `Version ${status.version}`;
+  $("#update").hidden = !status.update;
+  $("#update span").textContent = `Version ${status.update} is available. `;
   autostart.checked = await isEnabled();
   return status;
 }
@@ -152,7 +160,7 @@ autostart.addEventListener("change", () =>
 );
 $("#choose-folder").addEventListener("click", () =>
   attempt(async () => {
-    const folder = await open({ directory: true, title: "Choose your poe2-helper folder" });
+    const folder = await open({ directory: true, title: "Choose your data folder" });
     if (folder) await save({ dataFolder: folder });
   }),
 );
@@ -169,7 +177,31 @@ $("#choose-build").addEventListener("click", () =>
 );
 $("#stop-build").addEventListener("click", () => attempt(() => save({ pobBuild: null })));
 
+const checkNow = () =>
+  attempt(async () => {
+    say("Checking for updates…");
+    const version = await invoke<string | null>("check_for_update");
+    say(version ? "" : "You have the latest version.");
+  });
+$("#check-now").addEventListener("click", checkNow);
+checkUpdates.addEventListener("change", () => attempt(() => save({ checkUpdates: checkUpdates.checked })));
+const install = $<HTMLButtonElement>("#install-update");
+install.addEventListener("click", async () => {
+  install.disabled = true;
+  say("Downloading the update…");
+  await attempt(() => invoke("install_update")); // the app closes if this works
+  install.disabled = false;
+});
+$("#show-licenses").addEventListener("click", () =>
+  attempt(async () => {
+    const licenses = $("#licenses");
+    if (!licenses.textContent) licenses.textContent = await (await fetch("/licenses.txt")).text();
+    licenses.hidden = !licenses.hidden;
+  }),
+);
+
 const self = getCurrentWebviewWindow();
+void self.listen("check-updates", checkNow);
 void self.listen<Report>("report", ({ payload }) => addReport(payload));
 void self.listen("settings-changed", () => attempt(async () => void (await refresh())));
 
@@ -178,6 +210,6 @@ void attempt(async () => {
   const status = await refresh();
   if (!status.dataFolderOk) {
     showTab("settings");
-    say("Welcome! Choose your poe2-helper folder to get started.");
+    say("Welcome! Choose a data folder to get started.");
   }
 });

@@ -2,15 +2,19 @@
 
 A desktop toolkit for Path of Exile 2. Hover over an item, press `Ctrl+C`, and see how it compares with what you're wearing.
 
-It reads the clipboard only when you copy something with PoE 2 as the active window. It sends nothing to the game and doesn't go online.
+It reads the clipboard only when you copy something with PoE 2 as the active window. It sends nothing to the game, and goes online only to check GitHub for updates, which you can turn off.
 
 This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 
 ## Install
 
-Download the latest `setup.exe` from Releases and run it. Windows may warn about an unknown publisher because the app isn't signed.
+Needs Windows 10 or 11.
 
-On first launch, choose your `poe2-helper` folder. The popup needs PoE 2 in **Windowed Fullscreen**.
+1. Download [Exile-Workbench-setup.exe](https://github.com/instylevii/exile-workbench/releases/latest/download/Exile-Workbench-setup.exe) and run it. Windows may warn about an unknown publisher.
+2. Create a folder for your data with an empty folder called `notes` inside, and choose it when the app opens. Saved gear goes there.
+3. Set PoE 2 to **Windowed Fullscreen** so the popup can show over it.
+
+The app tells you when there's a new version. It installs only when you click **Install and restart**.
 
 ## Use
 
@@ -26,7 +30,16 @@ On first launch, choose your `poe2-helper` folder. The popup needs PoE 2 in **Wi
 
 Automatic mode uses the window with two or more monitors and a popup with one.
 
-PoB2 builds don't include weapon damage, which is why weapons need one copy from the game. Without PoB2 sync, save every slot that way instead and keep the resistances in `notes/character.md` up to date.
+PoB2 builds don't include weapon damage, which is why weapons need one copy from the game. Without PoB2 sync, save every slot that way instead and list your resistances in `notes/character.md`:
+
+```markdown
+| Stat | Value |
+|---|---|
+| Fire res | 80% |
+| Cold res | Capped |
+| Lightning res | 75% |
+| Chaos res | 19% |
+```
 
 ## Verdicts
 
@@ -41,4 +54,8 @@ Scored: resistances, life, mana, energy shield, armour, evasion, spirit, attribu
 
 ## Develop
 
-Needs Rust, Node.js and the Visual Studio C++ Build Tools. Run `npm install`, then `npm run tauri dev`. See [AGENTS.md](AGENTS.md) for the layout and release steps.
+Needs Rust, Node.js and the Visual Studio C++ Build Tools. Run `npm install`, then `npm run tauri dev`. See [AGENTS.md](AGENTS.md) for the layout and release steps, and [CONTRIBUTING.md](CONTRIBUTING.md) to help out.
+
+## Licence
+
+[MIT](LICENSE). Uses some rules from Path of Building, credited in [THIRD-PARTY.md](THIRD-PARTY.md).

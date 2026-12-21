@@ -1,0 +1,28 @@
+name: Bug report
+description: Something is wrong or doesn't work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: item
+    attributes:
+      label: Item text
+      description: If an item was read or judged wrongly, copy it in game with Ctrl+C and paste it here.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown at the bottom of Settings.
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Setup
+      description: Windows version, number of monitors, and the game's display mode.
