@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Results show in an overlay by default, however many monitors you have. The Automatic mode is gone. Choose **Overlay**, **Overlay and App** or **App** in **Settings**.
 - The Gear tab lays items out like the game: titles in the rarity's colour, quality near the top, then every modifier in order with its tier and what it could have rolled. Good rolls are green. Flasks and charms from your build are there too.
