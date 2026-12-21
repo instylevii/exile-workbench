@@ -1,14 +1,12 @@
-//! Reads and writes the user's data folder (the poe2-helper repo), and combines it with
-//! the PoB2 build. This is the whole contract between the two repos:
+//! Reads and writes the data folder, and combines it with the PoB2 build.
+//! These files are a contract with the folders people already have:
 //! `notes/character.md`, `notes/gear/` and `notes/current-build.md`.
 
 use serde::Serialize;
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
-use workbench_core::{
-    parse_item, report, Baseline, Build, Item, Report, Resistance, Resistances, SLOTS,
-};
+use workbench_core::{parse_item, report, Build, Item, Report, Resistance, Resistances, SLOTS};
 
 pub fn is_valid(folder: &Path) -> bool {
     folder.join("notes").is_dir()
@@ -29,30 +27,35 @@ fn title(item: &Item) -> &str {
     item.name.split(", ").next().unwrap_or(&item.name)
 }
 
-/// What is worn in a slot. A synced build wins over items saved by hand.
-fn baseline(folder: &Path, build: Option<&Build>, slot: &str) -> Baseline {
-    let Some(build) = build else {
-        return saved_item(folder, slot).map_or(Baseline::Empty, Baseline::Item);
-    };
-    let Some(item) = build.item(slot) else {
-        return Baseline::Empty;
-    };
-    // PoB2 builds don't include weapon damage, so weapons need a copy from the game.
-    // Shields and foci have defences instead, and are fine as they are.
-    let has_defences = ["Armour", "Evasion", "Energy Shield"]
-        .iter()
-        .any(|s| item.stat(s).is_some());
-    if !slot.starts_with("weapon") || has_defences {
-        return Baseline::Item(item.clone());
+/// Applies the items equipped since the build was made. Weapon damage in a build is an
+/// estimate, so a saved copy of the same weapon is used instead when there is one.
+pub fn with_saved_gear(mut build: Build, folder: &Path, swapped: &[String]) -> Build {
+    for slot in SLOTS {
+        let Some(saved) = saved_item(folder, slot) else {
+            continue;
+        };
+        let same_weapon = slot.starts_with("weapon")
+            && build
+                .item(slot)
+                .is_some_and(|i| i.estimated && title(i) == title(&saved));
+        if same_weapon || swapped.iter().any(|s| s == slot) {
+            build.equip(slot, saved);
+        }
     }
-    match saved_item(folder, slot) {
-        Some(saved) if title(&saved) == title(item) => Baseline::Item(saved),
-        _ => Baseline::Unavailable(format!(
-            "To compare damage, copy your {} in game once and click \"Equipped in {}\".",
-            title(item),
-            slot.replace('-', " ")
-        )),
+    build
+}
+
+/// What is worn in a slot. A build wins over items saved by hand.
+fn equipped(folder: &Path, build: Option<&Build>, slot: &str) -> Option<Item> {
+    match build {
+        Some(build) => build.item(slot).cloned(),
+        None => saved_item(folder, slot),
     }
+}
+
+/// Whether anything has been saved, to tell a new user from an existing one.
+pub fn has_gear(folder: &Path) -> bool {
+    SLOTS.iter().any(|slot| gear_file(folder, slot).is_file())
 }
 
 pub fn check_item(folder: &Path, build: Option<&Build>, text: &str) -> Option<Report> {
@@ -63,7 +66,7 @@ pub fn check_item(folder: &Path, build: Option<&Build>, text: &str) -> Option<Re
             &fs::read_to_string(folder.join("notes").join("character.md")).unwrap_or_default(),
         ),
     };
-    report(text, &resistances, |slot| baseline(folder, build, slot))
+    report(text, &resistances, |slot| equipped(folder, build, slot))
 }
 
 pub fn equip(folder: &Path, slot: &str, text: &str) -> Result<(), String> {
@@ -73,7 +76,7 @@ pub fn equip(folder: &Path, slot: &str, text: &str) -> Result<(), String> {
         return Err(format!("{} can't go in {slot}.", item.name));
     }
     if !is_valid(folder) {
-        return Err("Choose your data folder in Settings first.".into());
+        return Err("Your data folder is missing. Choose it again in Settings.".into());
     }
     let file = gear_file(folder, slot);
     fs::create_dir_all(file.parent().unwrap())
@@ -87,21 +90,17 @@ pub struct GearSlot {
     name: Option<String>,
     stats: Vec<(String, f64)>,
     other: Vec<String>,
-    /// Something the user needs to do before this slot can be compared.
-    note: Option<String>,
+    /// The weapon damage was worked out, not read from the game.
+    estimated: bool,
 }
 
 pub fn gear(folder: &Path, build: Option<&Build>) -> Vec<GearSlot> {
     SLOTS
         .iter()
         .map(|&slot| {
-            let (item, note) = match baseline(folder, build, slot) {
-                Baseline::Item(item) => (Some(item), None),
-                Baseline::Unavailable(note) => {
-                    (build.and_then(|b| b.item(slot)).cloned(), Some(note))
-                }
-                Baseline::Empty => (None, None),
-            };
+            let item = equipped(folder, build, slot);
+
+            let estimated = item.as_ref().is_some_and(|i| i.estimated);
             let (name, stats, other) = match item {
                 Some(i) => (Some(i.name), i.stats, i.other),
                 None => (None, vec![], vec![]),
@@ -111,7 +110,7 @@ pub fn gear(folder: &Path, build: Option<&Build>) -> Vec<GearSlot> {
                 name,
                 stats,
                 other,
-                note,
+                estimated,
             }
         })
         .collect()
@@ -141,7 +140,12 @@ pub fn write_summary(folder: &Path, build: &Build, source: &str) -> Result<(), S
     for (slot, item) in &build.gear {
         let _ = write!(text, "\n### {slot}: {}\n\n", item.name);
         for (name, value) in &item.stats {
-            let _ = writeln!(text, "- {name}: {value}");
+            let note = if name == "DPS" && item.estimated {
+                " (estimated)"
+            } else {
+                ""
+            };
+            let _ = writeln!(text, "- {name}: {value}{note}");
         }
         for text_line in &item.other {
             let _ = writeln!(text, "- {text_line}");

@@ -10,6 +10,7 @@ interface Settings {
   mode: "auto" | "popup" | "window";
   popupSeconds: number;
   checkUpdates: boolean;
+  swapped: { buildSaved: number; slots: string[] };
 }
 interface Status {
   settings: Settings;
@@ -18,6 +19,10 @@ interface Status {
   buildsFolder: string | null;
   buildSummary: string | null;
   buildError: string | null;
+  buildImported: boolean;
+  /** Milliseconds since 1970. */
+  buildSaved: number;
+  isNew: boolean;
   version: string;
   update: string | null;
 }
@@ -26,7 +31,7 @@ interface GearSlot {
   name: string | null;
   stats: [string, number][];
   other: string[];
-  note: string | null;
+  estimated: boolean;
 }
 
 const HISTORY_SIZE = 20;
@@ -78,13 +83,15 @@ async function loadGear() {
       if (slot.name) {
         card.append(
           el("div", "name", slot.name),
-          ...slot.stats.map(([name, value]) => el("div", "info", `${name}: ${value}`)),
+          ...slot.stats.map(([name, value]) => {
+            const note = name === "DPS" && slot.estimated ? " (estimated)" : "";
+            return el("div", "info", `${name}: ${value}${note}`);
+          }),
           ...slot.other.map((text) => el("div", "muted", text)),
         );
       } else {
         card.append(el("div", "muted", "Nothing saved"));
       }
-      if (slot.note) card.append(el("div", "warn", slot.note));
       return card;
     }),
   );
@@ -94,9 +101,7 @@ function addReport(report: Report) {
   items.querySelector(".empty")?.remove();
   const card = reportCard(report);
   const actions = el("div", "actions");
-  // With PoB2 sync on, only weapons still need saving by hand.
-  const slots = settings?.pobBuild ? report.slots.filter((s) => s.startsWith("weapon")) : report.slots;
-  for (const slot of slots) {
+  for (const slot of report.slots) {
     const button = el("button", "", `Equipped in ${slotLabel(slot)}`);
     button.title = "Save this as the item you're wearing in that slot";
     button.addEventListener("click", () =>
@@ -112,15 +117,29 @@ function addReport(report: Report) {
   while (items.children.length > HISTORY_SIZE) items.lastElementChild!.remove();
 }
 
+function describeBuild(status: Status) {
+  const { pobBuild, swapped } = status.settings;
+  if (!pobBuild) return "None yet. Items you save by hand are used instead.";
+  const name = status.buildImported ? "Imported" : pobBuild.split(/[\\/]/).pop();
+  if (status.buildError) return `${name}: ${status.buildError}`;
+  if (!status.buildSummary) return `${name}: loading…`;
+  const date = new Date(status.buildSaved).toLocaleDateString(undefined, { dateStyle: "medium" });
+  const changes = swapped.buildSaved === status.buildSaved ? swapped.slots.map(slotLabel) : [];
+  const since = changes.length ? ` Changed since: ${changes.join(", ")}.` : "";
+  return `${name}: ${status.buildSummary}, ${date}.${since}`;
+}
+
 async function refresh() {
   const status = await invoke<Status>("get_status");
   settings = status.settings;
-  $("#folder").textContent = settings.dataFolder ?? "Not chosen yet";
+  const folder = $("#folder");
+  folder.textContent = settings.dataFolder ?? "Using the app's own folder.";
+  if (!status.dataFolderOk) folder.textContent += " (missing)";
+  folder.className = status.dataFolderOk ? "muted" : "bad";
+  $("#own-folder").hidden = !settings.dataFolder;
   buildsFolder = status.buildsFolder;
   const build = $("#build");
-  build.textContent = settings.pobBuild
-    ? `${settings.pobBuild.split(/[\\/]/).pop()}: ${status.buildError ?? status.buildSummary ?? "loading…"}`
-    : "Off. Items you save by hand are used instead.";
+  build.textContent = describeBuild(status);
   build.className = status.buildError ? "bad" : "muted";
   $("#stop-build").hidden = !settings.pobBuild;
   if (!gear.hidden) await loadGear();
@@ -165,6 +184,23 @@ $("#choose-folder").addEventListener("click", () =>
   }),
 );
 
+$("#own-folder").addEventListener("click", () => attempt(() => save({ dataFolder: null })));
+
+const code = $<HTMLInputElement>("#code");
+const importButton = $<HTMLButtonElement>("#import button");
+$("#import").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!code.value.trim()) return say("Paste a pobb.in link or PoB2 export code first.", true);
+  importButton.disabled = true;
+  say("Importing…");
+  await attempt(async () => {
+    await invoke("import_build", { text: code.value });
+    code.value = "";
+    await refresh();
+    say("Build imported. Your gear is in the Gear tab.");
+  });
+  importButton.disabled = false;
+});
 $("#choose-build").addEventListener("click", () =>
   attempt(async () => {
     const file = await open({
@@ -210,6 +246,9 @@ void attempt(async () => {
   const status = await refresh();
   if (!status.dataFolderOk) {
     showTab("settings");
-    say("Welcome! Choose a data folder to get started.");
+    say("Your data folder is missing. Choose it again.", true);
+  } else if (status.isNew) {
+    showTab("settings");
+    say("Welcome! Paste a pobb.in link or PoB2 export code to load your gear.");
   }
 });

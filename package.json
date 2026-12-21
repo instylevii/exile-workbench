@@ -1,7 +1,7 @@
 {
   "name": "exile-workbench",
   "private": true,
-  "version": "0.1.2",
+  "version": "0.1.3",
   "license": "MIT",
   "repository": "github:instylevii/exile-workbench",
   "type": "module",

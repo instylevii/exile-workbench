@@ -2,6 +2,7 @@
 
 use crate::character::{Resistance, Resistances};
 use crate::item::{number, score_mods, Item};
+use crate::weapon;
 use regex::{Captures, Regex};
 use roxmltree::{Document, Node};
 use std::sync::LazyLock;
@@ -12,13 +13,27 @@ pub struct Build {
     /// The ascendancy, or the class when there isn't one yet.
     pub class: String,
     pub resistances: Resistances,
-    /// Equipped items by slot. PoB2 doesn't store weapon damage, so weapons have no DPS.
+    /// Equipped items by slot. Weapon DPS is estimated, because builds don't include it.
     pub gear: Vec<(&'static str, Item)>,
 }
 
 impl Build {
     pub fn item(&self, slot: &str) -> Option<&Item> {
         self.gear.iter().find(|(s, _)| *s == slot).map(|(_, i)| i)
+    }
+
+    /// Swaps in an item equipped since the build was made, and updates the resistances.
+    pub fn equip(&mut self, slot: &'static str, item: Item) {
+        for kind in ["Fire", "Cold", "Lightning", "Chaos"] {
+            let stat = format!("{kind} res");
+            let old = self.item(slot).and_then(|i| i.stat(&stat)).unwrap_or(0.0);
+            let change = item.stat(&stat).unwrap_or(0.0) - old;
+            self.resistances.change(kind, change);
+        }
+        match self.gear.iter_mut().find(|(s, _)| *s == slot) {
+            Some((_, old)) => *old = item,
+            None => self.gear.push((slot, item)),
+        }
     }
 }
 
@@ -65,6 +80,9 @@ pub fn parse_build(xml: &str) -> Result<Build, String> {
     let doc = Document::parse(xml.trim_start_matches('\u{feff}'))
         .map_err(|e| format!("That build file couldn't be read: {e}"))?;
     let root = doc.root_element();
+    if root.tag_name().name() == "PathOfBuilding" {
+        return Err("That build is for Path of Exile 1.".into());
+    }
     if root.tag_name().name() != "PathOfBuilding2" {
         return Err("That isn't a Path of Building 2 build.".into());
     }
@@ -167,6 +185,7 @@ fn parse_pob_item(text: &str, slot: &'static str) -> Item {
         stats: vec![],
         other: vec![],
         unidentified: false,
+        estimated: false,
     };
 
     let mut local_defences = vec![];
@@ -184,11 +203,18 @@ fn parse_pob_item(text: &str, slot: &'static str) -> Item {
         Some((*tags, field("CatalystQuality:").map_or(20.0, number)))
     });
     let variant = field("Selected Variant:");
-    let mods = lines[mods_start..]
+    let mods: Vec<String> = lines[mods_start..]
         .iter()
         .filter(|l| !matches!(**l, "Corrupted" | "Mirrored"))
         .filter_map(|l| resolve(l, variant, catalyst))
         .collect();
+    if slot.starts_with("weapon") {
+        let quality = field("Quality:").map_or(0.0, number);
+        if let Some(dps) = weapon::dps(&item.name, quality, &mods) {
+            item.add("DPS", dps);
+        }
+        item.estimated = local_defences.is_empty(); // shields and foci have no damage
+    }
     score_mods(&mut item, mods, &local_defences);
     item
 }

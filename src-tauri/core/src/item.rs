@@ -25,6 +25,8 @@ pub struct Item {
     /// Modifiers that are shown but not scored.
     pub other: Vec<String>,
     pub unidentified: bool,
+    /// The DPS wasn't read from the game: it is worked out, or missing if that wasn't possible.
+    pub estimated: bool,
 }
 
 impl Item {
@@ -134,6 +136,7 @@ pub fn parse_item(text: &str) -> Option<Item> {
         stats: vec![],
         other: vec![],
         unidentified: text.lines().any(|l| l.trim() == "Unidentified"),
+        estimated: false,
     };
 
     let mut local_defences: Vec<String> = vec![];

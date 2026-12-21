@@ -9,19 +9,24 @@ These rules are for every AI assistant. Change them here, not in tool-specific f
 |---|---|
 | `src-tauri/core/` | Item parsing and comparison rules. Pure Rust: no UI, OS or file access |
 | `src-tauri/src/lib.rs` | App setup, clipboard watcher, tray, commands |
-| `src-tauri/src/data.rs` | The only code that touches the user's data folder |
+| `src-tauri/core/data/weapons.tsv` | Weapon damage by type, made by `scripts/weapons.mjs` |
+| `src-tauri/src/data.rs` | The only code that touches the data folder |
+| `src-tauri/src/import.rs` | Importing from pobb.in links and export codes |
 | `src-tauri/src/windows.rs` | Showing windows without taking focus from the game |
 | `src/` | Interface: `main.ts` (window), `popup.ts` (overlay), `report.ts` (shared) |
 
 ## Data folder contract
 
-The user's notes are in a separate folder, chosen in Settings (the maintainer uses a private repo, `poe2-helper`). Changing this breaks existing folders.
+By default this is `data` next to the app's settings. Users can choose their own in Settings (the maintainer uses a private repo, `poe2-helper`). Changing this breaks existing folders.
 
 - `notes/character.md`: read only. Uses the `Fire/Cold/Lightning/Chaos res` table rows.
 - `notes/gear/<slot>.txt`: read and write. Raw item text as copied from the game.
-- `notes/current-build.md`: written on each PoB2 sync, for AI assistants to read.
+- `notes/current-build.md`: written when the build or gear changes, for AI assistants to read.
 
-The PoB2 build file (chosen per PC) is read only. When set, it replaces `character.md` and `notes/gear/`, except for weapons: PoB2 doesn't save weapon damage.
+The build is either a PoB2 save file the user chose, which is read only, or `imported-build.xml` next to the settings. When set, it replaces `character.md` and `notes/gear/`, except for:
+
+- slots changed with "Equipped in" since that build was saved
+- a saved copy of the same weapon, because builds don't include weapon damage and ours is an estimate
 
 ## Rules
 
@@ -31,7 +36,7 @@ The PoB2 build file (chosen per PC) is read only. When set, it replaces `charact
 - New rules go in `core` with a test. Real item text makes the best test case.
 - Item text is untrusted: show it with `textContent`, never `innerHTML`.
 - Don't guess game numbers or item formats. Ask for a real copied item.
-- The app only goes online for updates (`updates.rs`). Never install one without a click.
+- The app only goes online for updates (`updates.rs`) and for a pobb.in link the user just pasted (`import.rs`). Never install an update without a click, and never fetch builds in the background.
 - Credit code or data taken from other projects in `THIRD-PARTY.md`.
 - This repo is public: no real names, emails, PC paths, keys or personal builds in code, tests or commits.
 - Keep dependencies few, and ask before adding one.
@@ -43,6 +48,10 @@ The PoB2 build file (chosen per PC) is read only. When set, it replaces `charact
 - `npm run tauri build`: build the installer into `src-tauri/target/release/bundle/nsis/`
 
 To test without touching real settings, set `EXILE_WORKBENCH_CONFIG` to a scratch folder. Set `EXILE_WORKBENCH_ANY_WINDOW=1` to accept copies from any window, not just the game.
+
+## After a game patch
+
+Update Path of Building 2, run `node scripts/weapons.mjs "<PoB2 folder>"` and check the changes to `weapons.tsv`.
 
 ## Releasing
 

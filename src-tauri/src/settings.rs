@@ -14,12 +14,23 @@ pub enum Mode {
     Window,
 }
 
+/// Slots changed since the build was made, by clicking "Equipped in". Their items are in
+/// `notes/gear/`. They only count for the version of the build they were added to.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Swapped {
+    pub build_saved: u64,
+    pub slots: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    /// Where gear is saved. The app's own folder if this isn't set.
     pub data_folder: Option<PathBuf>,
-    /// The PoB2 build to sync gear and resistances from.
+    /// The build file to take gear and resistances from, imported or saved by PoB2.
     pub pob_build: Option<PathBuf>,
+    pub swapped: Swapped,
     pub mode: Mode,
     pub popup_seconds: u64,
     /// Look for new versions automatically.
@@ -31,6 +42,7 @@ impl Default for Settings {
         Self {
             data_folder: None,
             pob_build: None,
+            swapped: Swapped::default(),
             mode: Mode::Auto,
             popup_seconds: 7,
             check_updates: true,

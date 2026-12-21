@@ -1,4 +1,4 @@
-use workbench_core::{parse_build, report, Baseline, Resistance, Resistances, Verdict};
+use workbench_core::{parse_build, report, Resistance, Verdict};
 
 const BUILD: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <PathOfBuilding2>
@@ -89,29 +89,14 @@ fn applies_catalyst_quality_to_matching_modifiers() {
 fn matches_the_same_item_copied_from_the_game() {
     let copied = "Item Class: Boots\nRarity: Rare\nCarrion Span\nFlexile Sabatons\n--------\nArmour: 180 (augmented)\nEvasion Rating: 163 (augmented)\n--------\nItem Level: 82\n--------\n+18% to Fire Resistance (rune)\n--------\n+148 to maximum Life (fractured)\n30% increased Movement Speed\n+39% to Cold Resistance\n+50 to Armour\nLeeches 9.2% of Physical Damage as Life\n--------\nCorrupted";
     let build = parse_build(BUILD).unwrap();
-    let r = report(copied, &build.resistances, |slot| {
-        build
-            .item(slot)
-            .map_or(Baseline::Empty, |i| Baseline::Item(i.clone()))
-    })
-    .unwrap();
+    let r = report(copied, &build.resistances, |slot| build.item(slot).cloned()).unwrap();
     assert_eq!(r.verdict, Verdict::NoChange, "{:?}", r.lines);
 }
 
 #[test]
-fn a_weapon_without_known_damage_is_never_an_upgrade() {
-    let sword = "Item Class: One Hand Swords\nRarity: Magic\nTest Sword\n--------\nPhysical Damage: 100-200\nAttacks per Second: 1.50\n--------\nItem Level: 70";
-    let r = report(sword, &Resistances::default(), |_| {
-        Baseline::Unavailable("copy your weapon first".into())
-    })
-    .unwrap();
-    assert_eq!(r.verdict, Verdict::NothingToCompare);
-    assert!(r.lines.iter().any(|l| l.text == "copy your weapon first"));
-}
-
-#[test]
 fn rejects_other_files() {
-    assert!(parse_build("<PathOfBuilding/>").is_err());
+    let poe1 = parse_build("<PathOfBuilding/>").unwrap_err();
+    assert!(poe1.contains("Path of Exile 1"));
     assert!(parse_build("half a file <").is_err());
 }
 

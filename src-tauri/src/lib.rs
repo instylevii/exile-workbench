@@ -1,4 +1,5 @@
 mod data;
+mod import;
 mod settings;
 mod updates;
 mod windows;
@@ -9,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
@@ -26,6 +27,16 @@ struct Synced {
     /// The file and time it was read from, to notice when PoB2 saves again.
     version: Option<(PathBuf, SystemTime)>,
     error: Option<String>,
+}
+
+impl Synced {
+    /// When the build was saved, in milliseconds since 1970.
+    fn saved(&self) -> u64 {
+        self.version
+            .as_ref()
+            .and_then(|(_, t)| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_millis() as u64)
+    }
 }
 
 struct App {
@@ -49,8 +60,23 @@ impl App {
         self.settings.lock().unwrap().clone()
     }
 
-    fn build(&self) -> Option<Arc<Build>> {
-        self.synced.lock().unwrap().build.clone()
+    /// The build with any items equipped since it was made.
+    fn build(&self) -> Option<Build> {
+        let (build, saved) = {
+            let synced = self.synced.lock().unwrap();
+            (synced.build.clone()?, synced.saved())
+        };
+        let build = Build::clone(&build);
+        let Ok(folder) = data_folder(self) else {
+            return Some(build);
+        };
+        let swapped = self.settings().swapped;
+        let slots = if swapped.build_saved == saved {
+            swapped.slots
+        } else {
+            vec![]
+        };
+        Some(data::with_saved_gear(build, &folder, &slots))
     }
 }
 
@@ -66,6 +92,11 @@ struct Status {
     /// For example "level 82 Master at Arms".
     build_summary: Option<String>,
     build_error: Option<String>,
+    /// The build came from a link or code, not a file PoB2 keeps up to date.
+    build_imported: bool,
+    build_saved: u64,
+    /// Nothing is set up yet.
+    is_new: bool,
     version: String,
     update: Option<String>,
 }
@@ -81,11 +112,35 @@ fn effective_mode(app: &AppHandle) -> Mode {
 }
 
 fn data_folder(state: &App) -> Result<PathBuf, String> {
-    state
-        .settings()
-        .data_folder
-        .filter(|f| data::is_valid(f))
-        .ok_or_else(|| "Choose your data folder in Settings first.".into())
+    if let Some(folder) = state.settings().data_folder {
+        // Don't quietly save somewhere else if, say, a drive is unplugged.
+        return if data::is_valid(&folder) {
+            Ok(folder)
+        } else {
+            Err("Your data folder is missing. Choose it again in Settings.".into())
+        };
+    }
+    let own = state.settings_file.with_file_name("data");
+    std::fs::create_dir_all(own.join("notes")).map_err(|e| format!("Couldn't save gear: {e}"))?;
+    Ok(own)
+}
+
+/// Tells the window to load everything again.
+fn changed(app: &AppHandle) {
+    let _ = app.emit("settings-changed", ());
+}
+
+/// Keeps `notes/current-build.md` in step with the build and equipped items.
+fn update_summary(state: &App) -> Result<(), String> {
+    let (Some(build), Some(file)) = (state.build(), state.settings().pob_build) else {
+        return Ok(());
+    };
+    let name = if file == state.imported_build() {
+        "imported".into()
+    } else {
+        file.file_name().unwrap_or_default().to_string_lossy()
+    };
+    data::write_summary(&data_folder(state)?, &build, &name)
 }
 
 fn read_build(file: &Path) -> Result<(Build, SystemTime), String> {
@@ -114,32 +169,31 @@ fn sync_build(app: &AppHandle) -> bool {
             return synced.error.take().is_some();
         }
     }
-    let result = read_build(&file).and_then(|(build, saved)| {
-        if let Ok(folder) = data_folder(&state) {
-            let name = file.file_name().unwrap_or_default().to_string_lossy();
-            data::write_summary(&folder, &build, &name)?;
-        }
-        Ok((build, saved))
-    });
-    let mut synced = state.synced.lock().unwrap();
-    match result {
+    match read_build(&file) {
         Ok((build, saved)) => {
-            *synced = Synced {
+            *state.synced.lock().unwrap() = Synced {
                 build: Some(Arc::new(build)),
                 version: Some((file, saved)),
                 error: None,
             };
+            // Only the AI assistants use the summary, so a problem with it isn't fatal.
+            if let Err(e) = update_summary(&state) {
+                eprintln!("{e}");
+            }
             true
         }
         // PoB2 may be half way through saving, so this is tried again shortly.
-        Err(error) => synced.error.replace(error.clone()) != Some(error),
+        Err(error) => {
+            let old = state.synced.lock().unwrap().error.replace(error.clone());
+            old != Some(error)
+        }
     }
 }
 
 fn watch_build(app: AppHandle) {
     thread::spawn(move || loop {
         if sync_build(&app) {
-            let _ = app.emit("settings-changed", ());
+            changed(&app);
         }
         thread::sleep(BUILD_POLL);
     });
@@ -168,7 +222,7 @@ fn apply_settings(app: &AppHandle, new: Settings) -> Result<(), String> {
     if effective_mode(app) == Mode::Window {
         hide_popup(app);
     }
-    let _ = app.emit("settings-changed", ());
+    changed(app);
     Ok(())
 }
 
@@ -176,7 +230,7 @@ fn on_copied(app: &AppHandle, text: &str) {
     let state = app.state::<App>();
     // Without a data folder there is still a report, just nothing to compare with.
     let folder = data_folder(&state).unwrap_or_default();
-    let Some(report) = data::check_item(&folder, state.build().as_deref(), text) else {
+    let Some(report) = data::check_item(&folder, state.build().as_ref(), text) else {
         return;
     };
     *state.cursor.lock().unwrap() = windows::cursor();
@@ -221,18 +275,26 @@ fn watch_clipboard(app: AppHandle) {
 #[tauri::command]
 fn get_status(app: AppHandle, state: State<App>) -> Status {
     let build = state.build();
-    let build_error = state.synced.lock().unwrap().error.clone();
+    let (build_error, build_saved) = {
+        let synced = state.synced.lock().unwrap();
+        (synced.error.clone(), synced.saved())
+    };
+    let settings = state.settings();
+    let folder = data_folder(&state);
     let documents = app.path().document_dir().unwrap_or_default();
     Status {
         builds_folder: Some(documents.join("Path of Building (PoE2)").join("Builds"))
             .filter(|f| f.is_dir()),
         build_summary: build.map(|b| format!("level {} {}", b.level, b.class)),
         build_error,
+        build_imported: settings.pob_build.as_ref() == Some(&state.imported_build()),
+        build_saved,
+        is_new: settings.pob_build.is_none() && folder.as_ref().is_ok_and(|f| !data::has_gear(f)),
         version: app.package_info().version.to_string(),
         update: state.update.lock().unwrap().clone(),
-        settings: state.settings(),
+        settings,
         effective_mode: effective_mode(&app),
-        data_folder_ok: data_folder(&state).is_ok(),
+        data_folder_ok: folder.is_ok(),
     }
 }
 
@@ -250,6 +312,7 @@ fn save_settings(app: AppHandle, state: State<App>, mut settings: Settings) -> R
         read_build(file)?;
     }
     settings.popup_seconds = settings.popup_seconds.clamp(2, 60);
+    settings.swapped = state.settings().swapped; // only equip() changes this
     let folder_changed = settings.data_folder != state.settings().data_folder;
     apply_settings(&app, settings)?;
     if folder_changed {
@@ -261,12 +324,27 @@ fn save_settings(app: AppHandle, state: State<App>, mut settings: Settings) -> R
 
 #[tauri::command]
 fn get_gear(state: State<App>) -> Result<Vec<data::GearSlot>, String> {
-    Ok(data::gear(&data_folder(&state)?, state.build().as_deref()))
+    Ok(data::gear(&data_folder(&state)?, state.build().as_ref()))
 }
 
 #[tauri::command]
-fn equip(state: State<App>, slot: String, text: String) -> Result<(), String> {
-    data::equip(&data_folder(&state)?, &slot, &text)
+fn equip(app: AppHandle, state: State<App>, slot: String, text: String) -> Result<(), String> {
+    data::equip(&data_folder(&state)?, &slot, &text)?;
+    let mut settings = state.settings();
+    if settings.pob_build.is_some() {
+        let saved = state.synced.lock().unwrap().saved();
+        let swapped = &mut settings.swapped;
+        if swapped.build_saved != saved {
+            swapped.build_saved = saved;
+            swapped.slots.clear();
+        }
+        if !swapped.slots.contains(&slot) {
+            swapped.slots.push(slot);
+        }
+        apply_settings(&app, settings)?;
+        update_summary(&state)?;
+    }
+    Ok(())
 }
 
 /// Called by the popup page once it has drawn the report and knows its size.
@@ -399,6 +477,7 @@ pub fn run() {
             get_gear,
             equip,
             place_popup,
+            import::import_build,
             updates::check_for_update,
             updates::install_update
         ])

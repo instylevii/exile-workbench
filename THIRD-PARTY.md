@@ -1,10 +1,14 @@
-# Third-party code
+# Third-party code and data
 
 The app also ships the licences of all its Rust and npm libraries: **Settings** -> **Open source licences**.
 
+## Path of Exile 2
+
+Item names and numbers in `src-tauri/core/data/weapons.tsv` are (c) Grinding Gear Games. They aren't covered by this project's MIT licence.
+
 ## Path of Building Community (PoE2)
 
-`src-tauri/core/src/pob.rs` uses the catalyst table and roll rules from [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2).
+`src-tauri/core/src/pob.rs` and `weapon.rs` use the catalyst table, roll rules and weapon damage rules, and `src-tauri/core/data/weapons.tsv` is made from the item data, of [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2).
 
 ```text
 Copyright (c) 2016 David Gowor

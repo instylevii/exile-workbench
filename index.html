@@ -22,18 +22,17 @@
       </section>
       <section id="gear" hidden></section>
       <section id="settings" hidden>
-        <h2>Data folder</h2>
-        <p id="folder" class="muted"></p>
-        <button id="choose-folder">Choose folder…</button>
-        <p class="muted">Any folder with a <code>notes</code> folder inside. Gear is saved there.</p>
-
-        <h2>Path of Building 2 sync</h2>
+        <h2>Your build</h2>
         <p id="build" class="muted"></p>
-        <button id="choose-build">Choose build…</button>
-        <button id="stop-build">Stop syncing</button>
+        <form id="import">
+          <input id="code" type="text" aria-label="pobb.in link or PoB2 export code" placeholder="pobb.in link or PoB2 export code" autocomplete="off" spellcheck="false" />
+          <button>Import</button>
+        </form>
         <p class="muted">
-          Keeps your gear and resistances current. After changing gear, re-import your character in PoB2 and save.
+          After changing gear, copy the new item in game and click <b>Equipped in …</b>, or import your build again.
         </p>
+        <button id="choose-build">Sync with a PoB2 save file…</button>
+        <button id="stop-build">Remove build</button>
 
         <h2>Show results in</h2>
         <label><input type="radio" name="mode" value="auto" /> Automatic: window with 2+ monitors, popup with one</label>
@@ -42,6 +41,14 @@
 
         <h2>Popup</h2>
         <label>Stays for <input id="seconds" type="number" min="2" max="60" /> seconds</label>
+
+        <h2>Data folder</h2>
+        <p id="folder" class="muted"></p>
+        <button id="choose-folder">Choose folder…</button>
+        <button id="own-folder">Use the app's own folder</button>
+        <p class="muted">
+          Optional. Choose a folder with a <code>notes</code> folder inside to share your gear with an AI assistant.
+        </p>
 
         <h2>Startup</h2>
         <label><input id="autostart" type="checkbox" /> Start with Windows, in the tray</label>

@@ -48,6 +48,19 @@ impl Resistances {
         result
     }
 
+    /// Adds to a known total, for example after swapping an item.
+    pub(crate) fn change(&mut self, kind: &str, by: f64) {
+        let value = match kind {
+            "Fire" => &mut self.fire,
+            "Cold" => &mut self.cold,
+            "Lightning" => &mut self.lightning,
+            _ => &mut self.chaos,
+        };
+        if let Resistance::Total(total) = value {
+            *total += by;
+        }
+    }
+
     pub(crate) fn get(&self, kind: &str) -> Resistance {
         match kind {
             "Fire" => self.fire,
