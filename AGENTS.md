@@ -46,6 +46,6 @@ To test without touching real settings, set `EXILE_WORKBENCH_CONFIG` to a scratc
 
 ## Releasing
 
-Set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, commit, then push a matching tag such as `v0.2.0`. GitHub builds the installer, signs it and publishes `latest.json`, which installed copies read.
+Set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, add it to `CHANGELOG.md`, commit, then push a matching tag such as `v0.2.0`. GitHub builds the installer, signs it and publishes `latest.json`, which installed copies read.
 
 Signing needs the repo secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Its public half is `pubkey` in `tauri.conf.json`. Never replace that key: installed copies would refuse every later update.

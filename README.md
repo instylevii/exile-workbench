@@ -1,6 +1,10 @@
 # Exile Workbench
 
+[![Test](https://github.com/instylevii/exile-workbench/actions/workflows/test.yml/badge.svg)](https://github.com/instylevii/exile-workbench/actions/workflows/test.yml) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+
 A desktop toolkit for Path of Exile 2. Hover over an item, press `Ctrl+C`, and see how it compares with what you're wearing.
+
+![Popup saying a ring is an upgrade because chaos resistance goes from 4% to 21%](docs/popup.png)
 
 It reads the clipboard only when you copy something with PoE 2 as the active window. It sends nothing to the game, and goes online only to check GitHub for updates, which you can turn off.
 

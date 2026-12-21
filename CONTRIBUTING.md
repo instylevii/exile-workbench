@@ -12,11 +12,13 @@ Real item text is the most useful thing you can send. Copy the item in game with
 2. Set up the project using the steps in the [README](README.md#develop).
 3. Read [AGENTS.md](AGENTS.md). Its layout notes and rules apply to people as well as AI assistants.
 4. Add a test for any change to item rules.
-5. Before opening a pull request, run:
+5. Add a line to [CHANGELOG.md](CHANGELOG.md) if users would notice the change.
+6. Before opening a pull request, run:
 
    ```
    npm run build
    npm test
+   cargo fmt --all --manifest-path src-tauri/Cargo.toml
    cargo clippy --workspace --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
    ```
 

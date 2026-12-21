@@ -17,5 +17,7 @@ src-tauri/gen/schemas/
 *.log
 Thumbs.db
 [Dd]esktop.ini
+.DS_Store
 .vs/
+.vscode/
 .idea/
