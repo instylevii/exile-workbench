@@ -6,8 +6,8 @@ license = "MIT"
 description = "Item parsing and comparison rules. No UI, OS or network code."
 
 [dependencies]
-base64 = "0.22"
-miniz_oxide = "0.8"
+base64 = "0.23"
+miniz_oxide = "0.9"
 regex = "1"
 roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
