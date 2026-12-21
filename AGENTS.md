@@ -19,11 +19,15 @@ The user's notes are in a separate repo (`poe2-helper`), chosen in Settings. Cha
 
 - `notes/character.md`: read only. Uses the `Fire/Cold/Lightning/Chaos res` table rows.
 - `notes/gear/<slot>.txt`: read and write. Raw item text as copied from the game.
+- `notes/current-build.md`: written on each PoB2 sync, for AI assistants to read.
+
+The PoB2 build file (chosen per PC) is read only. When set, it replaces `character.md` and `notes/gear/`, except for weapons: PoB2 doesn't save weapon damage.
 
 ## Rules
 
-- **Stay within what the game allows:** read the clipboard only. Never send input to the game, read its memory or automate play.
+- **Follow [GGG's third-party rules](https://www.pathofexile.com/developer/docs#policy):** read the clipboard only, once per copy, and only while the game is the active window. Never send input to the game, read its memory or automate play.
 - **Never take focus from the game** when showing results.
+- Don't use GGG's undocumented endpoints or another app's OAuth client. Direct character sync needs our own registered client.
 - New rules go in `core` with a test. Real item text makes the best test case.
 - Item text is untrusted: show it with `textContent`, never `innerHTML`.
 - Don't guess game numbers or item formats. Ask for a real copied item.
@@ -35,7 +39,7 @@ The user's notes are in a separate repo (`poe2-helper`), chosen in Settings. Cha
 - `npm run tauri dev`: run the app with live reload
 - `npm run tauri build`: build the installer into `src-tauri/target/release/bundle/nsis/`
 
-To test without touching real settings, set `EXILE_WORKBENCH_CONFIG` to a scratch folder.
+To test without touching real settings, set `EXILE_WORKBENCH_CONFIG` to a scratch folder. Set `EXILE_WORKBENCH_ANY_WINDOW=1` to accept copies from any window, not just the game.
 
 ## Releasing
 

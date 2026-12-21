@@ -1,0 +1,240 @@
+//! Reads a build saved by Path of Building 2: equipped gear and resistance totals.
+
+use crate::character::{Resistance, Resistances};
+use crate::item::{number, score_mods, Item};
+use regex::{Captures, Regex};
+use roxmltree::{Document, Node};
+use std::sync::LazyLock;
+
+#[derive(Debug, Clone)]
+pub struct Build {
+    pub level: String,
+    /// The ascendancy, or the class when there isn't one yet.
+    pub class: String,
+    pub resistances: Resistances,
+    /// Equipped items by slot. PoB2 doesn't store weapon damage, so weapons have no DPS.
+    pub gear: Vec<(&'static str, Item)>,
+}
+
+impl Build {
+    pub fn item(&self, slot: &str) -> Option<&Item> {
+        self.gear.iter().find(|(s, _)| *s == slot).map(|(_, i)| i)
+    }
+}
+
+/// PoB2's slot names and ours. Weapon swaps, flasks, charms and jewels are left out.
+const POB_SLOTS: [(&str, &str); 10] = [
+    ("Weapon 1", "weapon-1"),
+    ("Weapon 2", "weapon-2"),
+    ("Helmet", "helmet"),
+    ("Body Armour", "body-armour"),
+    ("Gloves", "gloves"),
+    ("Boots", "boots"),
+    ("Belt", "belt"),
+    ("Amulet", "amulet"),
+    ("Ring 1", "ring-1"),
+    ("Ring 2", "ring-2"),
+];
+
+/// Each catalyst strengthens modifiers with these tags. From PoB2's Item.lua.
+const CATALYSTS: [(&str, &[&str]); 13] = [
+    ("Flesh", &["life"]),
+    ("Neural", &["mana"]),
+    (
+        "Carapace",
+        &["defences", "armour", "evasion", "energy_shield"],
+    ),
+    ("Uul-Netol's", &["physical"]),
+    ("Xoph's", &["fire"]),
+    ("Tul's", &["cold"]),
+    ("Esh's", &["lightning"]),
+    ("Chayula's", &["chaos"]),
+    ("Reaver", &["attack"]),
+    ("Sibilant", &["caster"]),
+    ("Skittering", &["speed"]),
+    ("Adaptive", &["attribute"]),
+    ("Necrotic", &["minion"]),
+];
+
+static FLAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\{([^}]*)\}").unwrap());
+static ROLL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)").unwrap());
+static LEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([+-]?)(\d+)").unwrap());
+
+pub fn parse_build(xml: &str) -> Result<Build, String> {
+    let doc = Document::parse(xml.trim_start_matches('\u{feff}'))
+        .map_err(|e| format!("That build file couldn't be read: {e}"))?;
+    let root = doc.root_element();
+    if root.tag_name().name() != "PathOfBuilding2" {
+        return Err("That isn't a Path of Building 2 build.".into());
+    }
+    let build = child(root, "Build").ok_or("The build file has no Build section.")?;
+    let items = child(root, "Items").ok_or("The build file has no Items section.")?;
+
+    let class = match build.attribute("ascendClassName") {
+        Some(name) if !name.is_empty() && name != "None" => name,
+        _ => build.attribute("className").unwrap_or("Unknown class"),
+    };
+
+    let active = items.attribute("activeItemSet").unwrap_or("1");
+    let sets = || items.children().filter(|n| n.has_tag_name("ItemSet"));
+    let set = sets()
+        .find(|s| s.attribute("id") == Some(active))
+        .or_else(|| sets().next())
+        .unwrap_or(items);
+
+    let mut gear = vec![];
+    for (pob_slot, slot) in POB_SLOTS {
+        let id = set
+            .children()
+            .find(|n| n.has_tag_name("Slot") && n.attribute("name") == Some(pob_slot))
+            .and_then(|n| n.attribute("itemId"))
+            .filter(|id| *id != "0");
+        let item = items
+            .children()
+            .find(|n| n.has_tag_name("Item") && id.is_some() && n.attribute("id") == id);
+        if let Some(node) = item {
+            let text: String = node
+                .children()
+                .filter(|n| n.is_text())
+                .filter_map(|n| n.text())
+                .collect();
+            gear.push((slot, parse_pob_item(&text, slot)));
+        }
+    }
+
+    Ok(Build {
+        level: build.attribute("level").unwrap_or("?").to_string(),
+        class: class.to_string(),
+        resistances: Resistances {
+            fire: total(build, "Fire"),
+            cold: total(build, "Cold"),
+            lightning: total(build, "Lightning"),
+            chaos: total(build, "Chaos"),
+        },
+        gear,
+    })
+}
+
+fn child<'a, 'd>(node: Node<'a, 'd>, name: &str) -> Option<Node<'a, 'd>> {
+    node.children().find(|n| n.has_tag_name(name))
+}
+
+/// The resistance before the cap: what is shown plus what is over the cap.
+fn total(build: Node, element: &str) -> Resistance {
+    let stat = |name: String| {
+        build
+            .children()
+            .find(|n| n.has_tag_name("PlayerStat") && n.attribute("stat") == Some(name.as_str()))
+            .and_then(|n| n.attribute("value"))
+            .and_then(|v| v.parse::<f64>().ok())
+    };
+    match stat(format!("{element}Resist")) {
+        Some(shown) => {
+            Resistance::Total(shown + stat(format!("{element}ResistOverCap")).unwrap_or(0.0))
+        }
+        None => Resistance::Unknown,
+    }
+}
+
+fn parse_pob_item(text: &str, slot: &'static str) -> Item {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let field = |name: &str| {
+        lines
+            .iter()
+            .find_map(|l| l.strip_prefix(name))
+            .map(str::trim)
+    };
+    let titled = matches!(field("Rarity:"), Some("RARE" | "UNIQUE"));
+    let mods_start = lines
+        .iter()
+        .position(|l| l.starts_with("Implicits:"))
+        .map_or(lines.len(), |i| i + 1);
+
+    let mut item = Item {
+        name: lines
+            .iter()
+            .skip(1)
+            .take(if titled { 2 } else { 1 })
+            .copied()
+            .collect::<Vec<_>>()
+            .join(", "),
+        slots: vec![slot],
+        stats: vec![],
+        other: vec![],
+        unidentified: false,
+    };
+
+    let mut local_defences = vec![];
+    for line in &lines[..mods_start] {
+        for name in ["Armour", "Evasion", "Energy Shield"] {
+            if let Some(value) = line.strip_prefix(name).and_then(|l| l.strip_prefix(": ")) {
+                item.add(name, number(value));
+                local_defences.push(name.to_string());
+            }
+        }
+    }
+
+    let catalyst = field("Catalyst:").and_then(|name| {
+        let (_, tags) = CATALYSTS.iter().find(|(n, _)| *n == name)?;
+        Some((*tags, field("CatalystQuality:").map_or(20.0, number)))
+    });
+    let variant = field("Selected Variant:");
+    let mods = lines[mods_start..]
+        .iter()
+        .filter(|l| !matches!(**l, "Corrupted" | "Mirrored"))
+        .filter_map(|l| resolve(l, variant, catalyst))
+        .collect();
+    score_mods(&mut item, mods, &local_defences);
+    item
+}
+
+/// Turns "{tags:life}{range:0.5}+(60-80) to maximum Life" into "+70 to maximum Life".
+/// Returns `None` for lines that don't apply to the item.
+fn resolve(line: &str, variant: Option<&str>, catalyst: Option<(&[&str], f64)>) -> Option<String> {
+    let mut rest = line;
+    let mut rolls: Vec<f64> = vec![];
+    let mut tags: Vec<&str> = vec![];
+    let mut scalable = true;
+    while let Some(c) = FLAG.captures(rest) {
+        let whole = c.get(0).unwrap().end();
+        let flag = c.get(1).unwrap().as_str();
+        match flag.split_once(':') {
+            Some(("range", v)) => rolls = v.split(',').filter_map(|r| r.parse().ok()).collect(),
+            Some(("tags", v)) => tags = v.split(',').collect(),
+            Some(("variant", v)) if !v.split(',').any(|v| Some(v) == variant) => return None,
+            None if flag == "disabled" => return None,
+            None if flag == "unscalable" => scalable = false,
+            _ => {}
+        }
+        rest = &rest[whole..];
+    }
+
+    let mut index = 0;
+    let text = ROLL.replace_all(rest, |c: &Captures| {
+        let (min, max) = (number(&c[1]), number(&c[2]));
+        let roll = rolls.get(index).or(rolls.first()).copied().unwrap_or(0.5);
+        index += 1;
+        // Keep as many decimals as the range itself shows.
+        let decimals = [&c[1], &c[2]].map(|n| n.split_once('.').map_or(0, |(_, d)| d.len()));
+        let scale = 10f64.powi(decimals[0].max(decimals[1]) as i32);
+        (((min + roll * (max - min)) * scale).round() / scale).to_string()
+    });
+    let text = text.replace("+-", "-");
+
+    match catalyst {
+        Some((wanted, quality)) if scalable && tags.iter().any(|t| wanted.contains(t)) => {
+            let scaled = LEADING.replace(&text, |c: &Captures| {
+                // The small nudge stops 110 / 100 style rounding errors from losing a point.
+                let value = (number(&c[2]) * (100.0 + quality) / 100.0 + 1e-9).floor();
+                format!("{}{value}", &c[1])
+            });
+            Some(scaled.into_owned())
+        }
+        _ => Some(text),
+    }
+}

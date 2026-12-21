@@ -32,7 +32,7 @@ impl Item {
         self.stats.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
     }
 
-    fn add(&mut self, name: &str, value: f64) {
+    pub(crate) fn add(&mut self, name: &str, value: f64) {
         match self.stats.iter_mut().find(|(n, _)| n == name) {
             Some((_, v)) => *v += value,
             None => self.stats.push((name.to_string(), value)),
@@ -93,7 +93,7 @@ fn slots_for(class: &str) -> Vec<&'static str> {
     }
 }
 
-fn number(text: &str) -> f64 {
+pub(crate) fn number(text: &str) -> f64 {
     text.replace(',', "").parse().unwrap_or(0.0)
 }
 
@@ -184,12 +184,17 @@ pub fn parse_item(text: &str) -> Option<Item> {
     if speed > 0.0 && hit > 0.0 {
         item.add("DPS", (hit * speed * 10.0).round() / 10.0);
     }
+    score_mods(&mut item, mods, &local_defences);
+    Some(item)
+}
+
+/// Adds each modifier to the scored stats, or to `other` if it isn't one we score.
+pub(crate) fn score_mods(item: &mut Item, mods: Vec<String>, local_defences: &[String]) {
     for text in mods {
-        if !score_mod(&mut item, &text, &local_defences) {
+        if !score_mod(item, &text, local_defences) {
             item.other.push(text);
         }
     }
-    Some(item)
 }
 
 /// Adds a modifier to the scored stats. Returns false if it isn't one we score.

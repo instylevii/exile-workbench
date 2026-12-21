@@ -1,4 +1,4 @@
-use workbench_core::{parse_item, report, Report, Resistances, Verdict};
+use workbench_core::{parse_item, report, Baseline, Report, Resistances, Verdict};
 
 const CHARACTER: &str = "| Fire res | Capped |\n| Cold res | 75% (100%) |\n| Lightning res | 80% |\n| **Chaos res** | **4% ⚠** |";
 const BASE: [&str; 3] = [
@@ -28,8 +28,9 @@ fn equipped_ring() -> String {
 
 fn check(text: &str) -> Report {
     let resistances = Resistances::from_markdown(CHARACTER);
-    report(text, &resistances, |slot| {
-        (slot == "ring-1").then(equipped_ring)
+    report(text, &resistances, |slot| match slot {
+        "ring-1" => Baseline::Item(parse_item(&equipped_ring()).unwrap()),
+        _ => Baseline::Empty,
     })
     .unwrap()
 }
@@ -59,7 +60,10 @@ fn reads_files_saved_with_a_byte_order_mark() {
 
 #[test]
 fn nothing_saved_for_slot() {
-    let r = report(&equipped_ring(), &Resistances::default(), |_| None).unwrap();
+    let r = report(&equipped_ring(), &Resistances::default(), |_| {
+        Baseline::Empty
+    })
+    .unwrap();
     assert_eq!(r.verdict, Verdict::NothingToCompare);
 }
 

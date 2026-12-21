@@ -2,7 +2,9 @@
 
 A desktop toolkit for Path of Exile 2. Hover over an item, press `Ctrl+C`, and see how it compares with what you're wearing.
 
-It only reads the clipboard. It sends nothing to the game and doesn't go online.
+It reads the clipboard only when you copy something with PoE 2 as the active window. It sends nothing to the game and doesn't go online.
+
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
 
 ## Install
 
@@ -15,12 +17,16 @@ On first launch, choose your `poe2-helper` folder. The popup needs PoE 2 in **Wi
 | To | Do this |
 |---|---|
 | Check an item | `Ctrl+C` in game |
-| Set your baseline | Copy an item you're wearing, then click **Equipped in …** on its card |
+| Set your baseline | **Settings** → **Choose build…** and pick your Path of Building 2 build |
+| Update it after changing gear | Re-import your character in PoB2 and save the build |
+| Set your weapon's damage | Copy your weapon in game once, then click **Equipped in …** on its card |
 | See saved gear | **Gear** tab |
 | Change where results show | **Settings** tab, or right-click the tray icon |
 | Close completely | Right-click the tray icon → **Exit** (closing the window keeps it in the tray) |
 
 Automatic mode uses the window with two or more monitors and a popup with one.
+
+PoB2 builds don't include weapon damage, which is why weapons need one copy from the game. Without PoB2 sync, save every slot that way instead and keep the resistances in `notes/character.md` up to date.
 
 ## Verdicts
 

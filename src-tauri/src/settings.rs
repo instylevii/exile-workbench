@@ -18,6 +18,8 @@ pub enum Mode {
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub data_folder: Option<PathBuf>,
+    /// The PoB2 build to sync gear and resistances from.
+    pub pob_build: Option<PathBuf>,
     pub mode: Mode,
     pub popup_seconds: u64,
 }
@@ -26,6 +28,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             data_folder: None,
+            pob_build: None,
             mode: Mode::Auto,
             popup_seconds: 7,
         }

@@ -3,10 +3,13 @@
 //! Don't mix these with WebviewWindow::show/hide: Tauri would lose track of the state.
 
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewWindow};
-use windows_sys::Win32::Foundation::{HWND, POINT};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT};
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
-    SW_SHOWNOACTIVATE,
+    GetCursorPos, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, SetWindowPos,
+    ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
 };
 
 const CURSOR_GAP: f64 = 24.0;
@@ -27,6 +30,32 @@ pub fn hide(window: &WebviewWindow) {
     }
 }
 
+/// Whether PoE 2 is the active window. The title alone isn't enough: a browser tab or a
+/// document about the game has the same one. The program alone would also match PoE 1.
+pub fn game_is_active() -> bool {
+    let mut title = [0u16; 256];
+    let mut path = [0u16; 1024];
+    let mut path_length = path.len() as u32;
+    let title_length = unsafe {
+        let window = GetForegroundWindow();
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, &mut pid);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return false;
+        }
+        let found = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut path_length);
+        CloseHandle(process);
+        if found == 0 {
+            return false;
+        }
+        GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32)
+    };
+    let path = String::from_utf16_lossy(&path[..path_length as usize]).to_lowercase();
+    let program = path.rsplit('\\').next().unwrap_or_default();
+    let title = String::from_utf16_lossy(&title[..title_length.max(0) as usize]);
+    program.starts_with("pathofexile") && title.starts_with("Path of Exile 2")
+}
 pub fn cursor() -> (i32, i32) {
     let mut point = POINT { x: 0, y: 0 };
     unsafe { GetCursorPos(&mut point) };

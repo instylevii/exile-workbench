@@ -6,6 +6,7 @@ import { el, reportCard, type Report } from "./report";
 
 interface Settings {
   dataFolder: string | null;
+  pobBuild: string | null;
   mode: "auto" | "popup" | "window";
   popupSeconds: number;
 }
@@ -13,12 +14,16 @@ interface Status {
   settings: Settings;
   effectiveMode: "popup" | "window";
   dataFolderOk: boolean;
+  buildsFolder: string | null;
+  buildSummary: string | null;
+  buildError: string | null;
 }
 interface GearSlot {
   slot: string;
   name: string | null;
   stats: [string, number][];
   other: string[];
+  note: string | null;
 }
 
 const HISTORY_SIZE = 20;
@@ -32,6 +37,7 @@ const modes = document.querySelectorAll<HTMLInputElement>("input[name=mode]");
 const slotLabel = (slot: string) => slot.replaceAll("-", " ");
 
 let settings: Settings;
+let buildsFolder: string | null = null;
 
 function say(text: string, isError = false) {
   message.textContent = text;
@@ -74,6 +80,7 @@ async function loadGear() {
       } else {
         card.append(el("div", "muted", "Nothing saved"));
       }
+      if (slot.note) card.append(el("div", "warn", slot.note));
       return card;
     }),
   );
@@ -83,7 +90,9 @@ function addReport(report: Report) {
   items.querySelector(".empty")?.remove();
   const card = reportCard(report);
   const actions = el("div", "actions");
-  for (const slot of report.slots) {
+  // With PoB2 sync on, only weapons still need saving by hand.
+  const slots = settings?.pobBuild ? report.slots.filter((s) => s.startsWith("weapon")) : report.slots;
+  for (const slot of slots) {
     const button = el("button", "", `Equipped in ${slotLabel(slot)}`);
     button.title = "Save this as the item you're wearing in that slot";
     button.addEventListener("click", () =>
@@ -103,6 +112,14 @@ async function refresh() {
   const status = await invoke<Status>("get_status");
   settings = status.settings;
   $("#folder").textContent = settings.dataFolder ?? "Not chosen yet";
+  buildsFolder = status.buildsFolder;
+  const build = $("#build");
+  build.textContent = settings.pobBuild
+    ? `${settings.pobBuild.split(/[\\/]/).pop()}: ${status.buildError ?? status.buildSummary ?? "loading…"}`
+    : "Off. Items you save by hand are used instead.";
+  build.className = status.buildError ? "bad" : "muted";
+  $("#stop-build").hidden = !settings.pobBuild;
+  if (!gear.hidden) await loadGear();
   seconds.value = String(settings.popupSeconds);
   for (const input of modes) input.checked = input.value === settings.mode;
   autostart.checked = await isEnabled();
@@ -139,6 +156,18 @@ $("#choose-folder").addEventListener("click", () =>
     if (folder) await save({ dataFolder: folder });
   }),
 );
+
+$("#choose-build").addEventListener("click", () =>
+  attempt(async () => {
+    const file = await open({
+      title: "Choose your PoB2 build",
+      defaultPath: settings.pobBuild ?? buildsFolder ?? undefined,
+      filters: [{ name: "PoB2 build", extensions: ["xml"] }],
+    });
+    if (file) await save({ pobBuild: file });
+  }),
+);
+$("#stop-build").addEventListener("click", () => attempt(() => save({ pobBuild: null })));
 
 const self = getCurrentWebviewWindow();
 void self.listen<Report>("report", ({ payload }) => addReport(payload));

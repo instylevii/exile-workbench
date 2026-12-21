@@ -6,4 +6,5 @@ description = "Item parsing and comparison rules. No UI, OS or network code."
 
 [dependencies]
 regex = "1"
+roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }

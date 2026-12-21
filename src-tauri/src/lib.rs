@@ -4,21 +4,33 @@ mod windows;
 
 use serde::Serialize;
 use settings::{Mode, Settings};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent, Wry};
 use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
+use workbench_core::Build;
 
 const POLL: Duration = Duration::from_millis(150);
+const BUILD_POLL: Duration = Duration::from_secs(2);
+
+/// The synced PoB2 build. Keeps the last good copy if the file can't be read for a moment.
+#[derive(Default)]
+struct Synced {
+    build: Option<Arc<Build>>,
+    /// The file and time it was read from, to notice when PoB2 saves again.
+    version: Option<(PathBuf, SystemTime)>,
+    error: Option<String>,
+}
 
 struct App {
     settings: Mutex<Settings>,
     settings_file: PathBuf,
+    synced: Mutex<Synced>,
     /// Where the cursor was when the last item was copied.
     cursor: Mutex<(i32, i32)>,
     /// Goes up with each popup, so an old hide timer can't close a newer one.
@@ -32,6 +44,10 @@ impl App {
     fn settings(&self) -> Settings {
         self.settings.lock().unwrap().clone()
     }
+
+    fn build(&self) -> Option<Arc<Build>> {
+        self.synced.lock().unwrap().build.clone()
+    }
 }
 
 #[derive(Serialize)]
@@ -41,6 +57,11 @@ struct Status {
     /// What Automatic currently resolves to.
     effective_mode: Mode,
     data_folder_ok: bool,
+    /// Where PoB2 keeps its builds, to open the file picker there.
+    builds_folder: Option<PathBuf>,
+    /// For example "level 82 Master at Arms".
+    build_summary: Option<String>,
+    build_error: Option<String>,
 }
 
 fn effective_mode(app: &AppHandle) -> Mode {
@@ -59,6 +80,63 @@ fn data_folder(state: &App) -> Result<PathBuf, String> {
         .data_folder
         .filter(|f| data::is_valid(f))
         .ok_or_else(|| "Choose your data folder in Settings first.".into())
+}
+
+fn read_build(file: &Path) -> Result<(Build, SystemTime), String> {
+    let problem = |e: std::io::Error| format!("Couldn't read {}: {e}", file.display());
+    let saved = std::fs::metadata(file)
+        .and_then(|m| m.modified())
+        .map_err(problem)?;
+    let build = workbench_core::parse_build(&std::fs::read_to_string(file).map_err(problem)?)?;
+    Ok((build, saved))
+}
+
+/// Loads the chosen build if it is new or has been saved since. Returns whether anything changed.
+fn sync_build(app: &AppHandle) -> bool {
+    let state = app.state::<App>();
+    let Some(file) = state.settings().pob_build else {
+        let old = std::mem::take(&mut *state.synced.lock().unwrap());
+        return old.version.is_some() || old.error.is_some();
+    };
+    let saved = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    {
+        let mut synced = state.synced.lock().unwrap();
+        if synced.version.as_ref().map(|(f, _)| f) != Some(&file) {
+            synced.build = None; // a different build was chosen
+        }
+        if saved.is_some() && synced.version == saved.map(|s| (file.clone(), s)) {
+            return synced.error.take().is_some();
+        }
+    }
+    let result = read_build(&file).and_then(|(build, saved)| {
+        if let Ok(folder) = data_folder(&state) {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            data::write_summary(&folder, &build, &name)?;
+        }
+        Ok((build, saved))
+    });
+    let mut synced = state.synced.lock().unwrap();
+    match result {
+        Ok((build, saved)) => {
+            *synced = Synced {
+                build: Some(Arc::new(build)),
+                version: Some((file, saved)),
+                error: None,
+            };
+            true
+        }
+        // PoB2 may be half way through saving, so this is tried again shortly.
+        Err(error) => synced.error.replace(error.clone()) != Some(error),
+    }
+}
+
+fn watch_build(app: AppHandle) {
+    thread::spawn(move || loop {
+        if sync_build(&app) {
+            let _ = app.emit("settings-changed", ());
+        }
+        thread::sleep(BUILD_POLL);
+    });
 }
 
 fn hide_popup(app: &AppHandle) {
@@ -92,7 +170,7 @@ fn on_copied(app: &AppHandle, text: &str) {
     let state = app.state::<App>();
     // Without a data folder there is still a report, just nothing to compare with.
     let folder = data_folder(&state).unwrap_or_default();
-    let Some(report) = data::check_item(&folder, text) else {
+    let Some(report) = data::check_item(&folder, state.build().as_deref(), text) else {
         return;
     };
     *state.cursor.lock().unwrap() = windows::cursor();
@@ -107,13 +185,21 @@ fn on_copied(app: &AppHandle, text: &str) {
     }
 }
 
+/// GGG only allows reading the clipboard once per key press by the player. So it is read
+/// only after a copy made while the game is the active window, and ignored otherwise.
 fn watch_clipboard(app: AppHandle) {
+    // Tests can't start the game, so this lets them copy from any window.
+    let any_window = std::env::var_os("EXILE_WORKBENCH_ANY_WINDOW").is_some();
     thread::spawn(move || {
         let mut seen = unsafe { GetClipboardSequenceNumber() };
         loop {
             thread::sleep(POLL);
             let now = unsafe { GetClipboardSequenceNumber() };
             if now == seen {
+                continue;
+            }
+            if !any_window && !windows::game_is_active() {
+                seen = now;
                 continue;
             }
             match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
@@ -128,7 +214,14 @@ fn watch_clipboard(app: AppHandle) {
 
 #[tauri::command]
 fn get_status(app: AppHandle, state: State<App>) -> Status {
+    let build = state.build();
+    let build_error = state.synced.lock().unwrap().error.clone();
+    let documents = app.path().document_dir().unwrap_or_default();
     Status {
+        builds_folder: Some(documents.join("Path of Building (PoE2)").join("Builds"))
+            .filter(|f| f.is_dir()),
+        build_summary: build.map(|b| format!("level {} {}", b.level, b.class)),
+        build_error,
         settings: state.settings(),
         effective_mode: effective_mode(&app),
         data_folder_ok: data_folder(&state).is_ok(),
@@ -136,7 +229,7 @@ fn get_status(app: AppHandle, state: State<App>) -> Status {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, mut settings: Settings) -> Result<(), String> {
+fn save_settings(app: AppHandle, state: State<App>, mut settings: Settings) -> Result<(), String> {
     if let Some(folder) = &settings.data_folder {
         if !data::is_valid(folder) {
             return Err(
@@ -144,13 +237,22 @@ fn save_settings(app: AppHandle, mut settings: Settings) -> Result<(), String> {
             );
         }
     }
+    if let Some(file) = &settings.pob_build {
+        read_build(file)?;
+    }
     settings.popup_seconds = settings.popup_seconds.clamp(2, 60);
-    apply_settings(&app, settings)
+    let folder_changed = settings.data_folder != state.settings().data_folder;
+    apply_settings(&app, settings)?;
+    if folder_changed {
+        state.synced.lock().unwrap().version = None; // write the summary there too
+    }
+    sync_build(&app);
+    Ok(())
 }
 
 #[tauri::command]
 fn get_gear(state: State<App>) -> Result<Vec<data::GearSlot>, String> {
-    Ok(data::gear(&data_folder(&state)?))
+    Ok(data::gear(&data_folder(&state)?, state.build().as_deref()))
 }
 
 #[tauri::command]
@@ -257,6 +359,7 @@ pub fn run() {
         .manage(App {
             settings: Mutex::new(Settings::load(&settings_file)),
             settings_file,
+            synced: Mutex::default(),
             cursor: Mutex::new((0, 0)),
             popup_id: AtomicU64::new(0),
             mode_items: Mutex::new(vec![]),
@@ -287,6 +390,7 @@ pub fn run() {
             if !std::env::args().any(|a| a == "--minimized") {
                 open_main(&handle);
             }
+            watch_build(handle.clone());
             watch_clipboard(handle);
             Ok(())
         })

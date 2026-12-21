@@ -54,6 +54,14 @@ pub struct Report {
     pub text: String,
 }
 
+/// What is known about the item worn in a slot.
+pub enum Baseline {
+    Item(Item),
+    Empty,
+    /// Something is worn, but it can't be compared fairly. Says why.
+    Unavailable(String),
+}
+
 static DANGER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)chaos|poison|penetrat|(reduced|less|-\d+%).*resistance").unwrap()
 });
@@ -148,11 +156,11 @@ fn compare(new: &Item, old: &Item, resistances: &Resistances) -> (Verdict, Vec<L
 }
 
 /// Builds the report for a copied item, or `None` if the text isn't an item.
-/// `equipped` returns the saved item text for a slot.
+/// `equipped` returns what is worn in a slot.
 pub fn report(
     text: &str,
     resistances: &Resistances,
-    equipped: impl Fn(&str) -> Option<String>,
+    equipped: impl Fn(&str) -> Baseline,
 ) -> Option<Report> {
     let item = parse_item(text)?;
     let mut lines = vec![];
@@ -171,9 +179,16 @@ pub fn report(
         lines.extend(safe.iter().map(|m| line(m.as_str(), Kind::Info)));
     } else {
         let mut best = None;
+        let mut unavailable = false;
         for slot in &item.slots {
-            let Some(old) = equipped(slot).and_then(|t| parse_item(&t)) else {
-                continue;
+            let old = match equipped(slot) {
+                Baseline::Item(old) => old,
+                Baseline::Unavailable(reason) => {
+                    lines.push(line(reason, Kind::Info));
+                    unavailable = true;
+                    continue;
+                }
+                Baseline::Empty => continue,
             };
             let (result, details) = compare(&item, &old, resistances);
             lines.push(line(format!("vs {slot}: {}", old.name), Kind::Head));
@@ -186,7 +201,9 @@ pub fn report(
                 lines.push(line(format!("{name}: {value}{}", suffix(name)), Kind::Info));
             }
             lines.extend(item.other.iter().map(|m| line(m.as_str(), Kind::Muted)));
-            lines.push(line("No equipped item saved for this slot.", Kind::Muted));
+            if !unavailable {
+                lines.push(line("No equipped item known for this slot.", Kind::Muted));
+            }
         }
         if item.stat("Chaos res").is_none() && !item.slots[0].starts_with("weapon") {
             lines.push(line("⚠ No chaos resistance on this item", Kind::Warn));
