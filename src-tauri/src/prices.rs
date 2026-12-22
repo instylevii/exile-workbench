@@ -347,10 +347,18 @@ pub fn usual(worth: f64) -> &'static str {
     }
 }
 
-/// The currencies to show a price in: the main one, then the standard ones.
-pub fn currencies(main: &str) -> impl Iterator<Item = &str> {
+/// The least of a currency that is worth showing: it rounds to one. Nobody pays 0.02 Divine.
+pub const LEAST: f64 = 0.5;
+
+/// The currencies to show a price in: the main one, then the standard ones it is enough of.
+pub fn currencies<'a>(
+    main: &'a str,
+    worth: f64,
+    rates: &'a Rates,
+) -> impl Iterator<Item = &'a str> {
     let standard = ["exalted", "chaos", "divine"].into_iter();
-    std::iter::once(main).chain(standard.filter(move |c| *c != main))
+    let enough = move |c: &&str| rates.get(*c).is_some_and(|rate| worth / rate >= LEAST);
+    std::iter::once(main).chain(standard.filter(move |c| *c != main).filter(enough))
 }
 
 /// `None` if it isn't known what the currency is worth.
@@ -404,7 +412,9 @@ fn judge(listings: &mut [Listing], account: &str, rates: &Rates) -> Option<Estim
     let most = asked.into_iter().find(|(_, count)| count * 2 > all);
     let currency = most.map_or(usual(found.low), |(currency, _)| currency);
     let price = |c| Some((amount(found.low, c, rates)?, amount(found.high, c, rates)?));
-    let prices: Vec<_> = currencies(currency).filter_map(price).collect();
+    let prices: Vec<_> = currencies(currency, found.low, rates)
+        .filter_map(price)
+        .collect();
     if prices.is_empty() {
         return None;
     }
@@ -651,10 +661,6 @@ mod tests {
                 .map(|(i, (amount, currency))| listing(&i.to_string(), *amount, currency))
                 .collect();
             let found = judge(&mut listings, "", &rates).unwrap();
-            let shown: Vec<_> = found.prices.iter().map(|(low, _)| &low.currency).collect();
-            for standard in ["exalted", "chaos", "divine"] {
-                assert_eq!(shown.iter().filter(|c| **c == standard).count(), 1);
-            }
             let (low, high) = &found.prices[0];
             assert_eq!(low.currency, high.currency);
             (low.amount, low.currency.clone())
@@ -678,6 +684,21 @@ mod tests {
             (60.0, "regal"),
         ];
         assert_eq!(currency(&mixed), (30.0, "exalted".into()));
+    }
+
+    #[test]
+    fn leaves_out_tiny_amounts_of_other_currencies() {
+        let rates = [("divine", 1.0), ("exalted", 0.01), ("chaos", 0.1)];
+        let rates = rates.map(|(id, worth)| (id.to_string(), worth)).into();
+        let shown = |main, worth| currencies(main, worth, &rates).collect::<Vec<_>>();
+        assert_eq!(shown("exalted", 0.01), ["exalted"]);
+        assert_eq!(shown("exalted", 0.06), ["exalted", "chaos"], "0.6 Chaos");
+        assert_eq!(shown("chaos", 0.6), ["chaos", "exalted", "divine"]);
+        assert_eq!(
+            shown("divine", 0.02),
+            ["divine", "exalted"],
+            "always the main one"
+        );
     }
 
     #[test]

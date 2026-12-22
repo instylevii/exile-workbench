@@ -3,7 +3,7 @@
 //! each list. It is only sent the league and which list.
 
 use crate::import::{address, web_client};
-use crate::prices::{amount, currencies, usual, Amount, Shared};
+use crate::prices::{amount, currencies, usual, Amount, Shared, LEAST};
 use crate::App;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -155,8 +155,8 @@ fn shown_in<'a>(entry: &'a Entry, wanted: Option<&'a str>, rates: &Rates) -> &'a
     let choices = choices.filter(|c| entry.id.as_deref() != Some(*c));
     let known = choices.filter_map(|c| Some((c, entry.worth / rates.get(c)?)));
     let known: Vec<_> = known.collect();
-    // 0.7 Exalted is easier to read than 0.02 Chaos.
-    let readable = known.iter().find(|(_, amount)| *amount >= 0.1);
+    // 3 Exalted is easier to read than 0.3 Chaos.
+    let readable = known.iter().find(|(_, amount)| *amount >= LEAST);
     let most = known.iter().max_by(|a, b| a.1.total_cmp(&b.1));
     readable.or(most).map_or("divine", |(currency, _)| currency)
 }
@@ -202,7 +202,7 @@ pub async fn going_price(
             // Its price in itself is always 1.
             let itself = |c: &&str| found.id.as_deref() == Some(*c);
             let in_each = |worth| -> Vec<_> {
-                let shown = currencies(shown).filter(|c| !itself(c));
+                let shown = currencies(shown, worth, &rates).filter(|c| !itself(c));
                 shown.filter_map(|c| amount(worth, c, &rates)).collect()
             };
             return Ok(Some(Going {
@@ -246,7 +246,8 @@ mod tests {
             };
             shown_in(&entry, wanted, &rates).to_string()
         };
-        assert_eq!(shown("vaal", 0.011, Some("chaos"), None), "chaos");
+        assert_eq!(shown("vaal", 0.022, Some("chaos"), None), "chaos");
+        assert_eq!(shown("vaal", 0.011, Some("chaos"), None), "exalted");
         assert_eq!(shown("divine", 1.0, Some("chaos"), None), "chaos");
         assert_eq!(
             shown("exalted", 0.0033, Some("divine"), None),
