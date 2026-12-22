@@ -2,8 +2,9 @@
 
 ## Unreleased
 
+- Price checks start at the item's own **Item Level**. Clear the box to accept any.
 - Prices no longer show currencies they are only a small part of, such as 0.02 Divine. The main one always shows.
-- Price checks only look at instant buyout listings unless you choose otherwise. **Listings** in **Settings** changes that to in-person listings or both, and so does a click on **Listings** in a price check, for that search only.
+- Price checks only look at instant buyout listings unless you choose otherwise. **Listings** in **Settings** changes that to in-person listings or both, and so does a click on **Instant Buyout** in a price check, for that search only.
 - Price checks on normal items start with their implicits, such as a belt's charm slots.
 - Price checks leave out corrupted, mirrored, sanctified and fractured items, unless yours is one.
 - Price checks only look at items of the same rarity, so magic items no longer lower the price of a normal one. Uncheck **Rarity** to include the others. Normal items also start with their exact base.

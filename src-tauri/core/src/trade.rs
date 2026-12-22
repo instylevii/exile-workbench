@@ -459,9 +459,8 @@ fn options(item: &Item, base: Option<&str>, category: Option<&str>) -> Vec<Filte
     let normal = item.rarity == Rarity::Normal;
     let mut found = vec![];
     if extras.level > 0.0 {
-        // Crafters pay for a high item level. On finished items it hardly matters.
-        let (text, level) = (format!("Item Level {}", extras.level), Some(extras.level));
-        found.push(option(&text, level, normal, Place::Type, "ilvl"));
+        let level = Some(extras.level);
+        found.push(option("Item Level", level, true, Place::Type, "ilvl"));
     }
     if extras.quality > 0.0 {
         // Anyone can add up to 20%.
@@ -881,7 +880,7 @@ mod tests {
         assert_eq!(on("200 Armour"), Some(true), "can't get more quality");
         assert_eq!(on("Corrupted"), Some(true));
         let found = |text: &str| search.filters.iter().find(|f| f.text == text).unwrap();
-        assert_eq!(found("Item Level 80").min, None);
+        assert_eq!(found("Item Level").min, Some(80.0));
         assert_eq!(found("Sockets 2").min, None);
         assert_eq!(on("Base: Flexile Sabatons"), Some(false));
         let mut same_tier = search.clone();

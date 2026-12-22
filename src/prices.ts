@@ -369,7 +369,7 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
 
   /** Which listings to look at, for this search only. A click changes to the next. */
   function listingsOption() {
-    const option = el("div", "", "Listings:");
+    const option = el("div");
     const button = el("button", "") as HTMLButtonElement;
     button.type = "button";
     const at = () => LISTINGS.findIndex(([id]) => id === search.listings);
@@ -402,9 +402,9 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
       limits.append(limit(filter, "min", true));
       return [keyWordText(filter.text), limits, tierCell(filter)];
     };
-    // The same order as the item's own card: about the item, then its modifiers by kind.
+    // About the item, then its modifiers by kind, in the same order as the item's own card.
     const totals = filters.filter((filter) => !filter.option && !filter.counted);
-    list.replaceChildren(...[...totals.map(total), [options]].flatMap((cells) => [el("div", "kind"), ...cells]));
+    list.replaceChildren(...[[options], ...totals.map(total)].flatMap((cells) => [el("div", "kind"), ...cells]));
     list.firstElementChild!.textContent = "Item";
     const mods = filters.filter((filter) => filter.counted);
     for (const [i, filter] of mods.entries()) list.append(kindCell(filter.kind, mods[i - 1]?.kind), ...row(filter));

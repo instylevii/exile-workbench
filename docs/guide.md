@@ -51,12 +51,12 @@ Import the build again whenever it changes.
 
 Select a league in **Settings** → **Price Checks**. Copying an item then also searches the [trade site](https://www.pathofexile.com/trade2) for similar items.
 
-| Item                                         | Search                                                                              |
-| -------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Unique                                       | Name and type                                                                       |
-| Magic or rare                                | Item type, rarity and commonly sought modifiers, each at the same tier or better    |
-| Normal                                       | Item type, rarity, item level, sockets and implicit modifiers                       |
-| Currency, runes, essences, omens and similar | No search. Shows the current price from [poe.ninja](https://poe.ninja/poe2/economy) |
+| Item                                         | Search                                                                                       |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Unique                                       | Name, type and item level                                                                    |
+| Magic or rare                                | Item type, rarity, item level and commonly sought modifiers, each at the same tier or better |
+| Normal                                       | Item type, rarity, item level, sockets and implicit modifiers                                |
+| Currency, runes, essences, omens and similar | No search. Shows the current price from [poe.ninja](https://poe.ninja/poe2/economy)          |
 
 Unique items also show a poe.ninja price, which does not account for rolls.
 
@@ -66,7 +66,7 @@ Unique items also show a poe.ninja price, which does not account for rolls.
 - **Values:** select a box, enter a number and press `Enter`. An empty box accepts any value. The overlay receives keyboard input until you finish.
 - **Base:** include it when the item type itself is valuable. Included by default for normal items.
 - **Rarity:** included by default, to find only items of the same rarity. Exclude it to find any rarity except unique.
-- **Listings:** select it to change between instant buyout, in-person and both, then select **Search**. This applies to the current search only. The default is in **Settings**.
+- **Instant Buyout:** select it to change between instant buyout, in-person and both, then select **Search**. This applies to the current search only. The default is in **Settings**.
 - **Corrupted, mirrored, sanctified and fractured items:** excluded, unless the copied item is one. Corrupted, mirrored and sanctified items are compared only with others of the same kind.
 - **Lowest Roll:** sets the default minimum values, in **Settings**.
 
