@@ -1,4 +1,4 @@
-use crate::mods;
+use crate::{market, mods};
 use regex::Regex;
 use serde::Serialize;
 use std::sync::LazyLock;
@@ -71,8 +71,30 @@ pub struct Modifier {
     pub tiers: Option<usize>,
 }
 
+/// What only a price check uses.
+#[derive(Debug, Clone, Default)]
+pub struct Extras {
+    pub level: f64,
+    pub quality: f64,
+    pub sockets: usize,
+    /// The part of the DPS that quality improves.
+    pub physical_dps: f64,
+    /// Lines such as "Corrupted".
+    pub marks: Vec<&'static str>,
+    pub desecrated: bool,
+    /// The game calls its rarity "Currency".
+    pub currency: bool,
+    pub stack: u32,
+    pub gem_level: Option<u32>,
+}
+
+/// Lines the game adds for what was done to an item.
+const MARKS: [&str; 4] = ["Corrupted", "Twice Corrupted", "Mirrored", "Sanctified"];
+
 #[derive(Debug, Clone)]
 pub struct Item {
+    /// What the game calls this kind of item, such as "Rings". Empty in builds.
+    pub class: String,
     /// Its own name if it has one, then its type: "Brood Loop, Ruby Ring".
     pub name: String,
     pub rarity: Rarity,
@@ -88,6 +110,7 @@ pub struct Item {
     pub unidentified: bool,
     /// The DPS wasn't read from the game: it is worked out, or missing if that wasn't possible.
     pub estimated: bool,
+    pub extras: Extras,
 }
 
 impl Item {
@@ -225,6 +248,7 @@ pub fn parse_item(text: &str) -> Option<Item> {
         .collect();
 
     let mut item = Item {
+        class: class.to_string(),
         name: names.join(", "),
         rarity,
         slots: slots_for(class),
@@ -232,18 +256,37 @@ pub fn parse_item(text: &str) -> Option<Item> {
         properties: vec![],
         mods: vec![],
         other: vec![],
-        unidentified: text.lines().any(|l| l.trim() == "Unidentified"),
+        unidentified: text.lines().any(|l| l.trim().starts_with("Unidentified")),
         estimated: false,
+        extras: Extras {
+            currency: field("Rarity:") == "Currency",
+            ..Extras::default()
+        },
     };
 
     let mut local_defences: Vec<String> = vec![];
-    let (mut speed, mut hit) = (0.0, 0.0);
+    let (mut speed, mut hit, mut physical) = (0.0, 0.0, 0.0);
     let mut past_item_level = false;
 
     for (i, section) in sections.iter().enumerate().skip(1) {
         for line in section {
+            item.extras
+                .marks
+                .extend(MARKS.iter().filter(|mark| *mark == line));
             if let Some((name, value)) = line.split_once(": ") {
                 let value = value.replace(" (augmented)", "");
+                match name {
+                    "Item Level" => item.extras.level = number(&value),
+                    "Stack Size" => item.extras.stack = market::stack(&value),
+                    "Level" if !past_item_level => {
+                        item.extras.gem_level = item.extras.gem_level.or(value.parse().ok());
+                    }
+                    "Sockets" => item.extras.sockets = value.matches('S').count(),
+                    n if n.starts_with("Quality") && !past_item_level => {
+                        item.extras.quality = number(value.trim_matches(['+', '%']));
+                    }
+                    _ => {}
+                }
                 if name == "Item Level" {
                     item.properties.insert(0, (name.to_string(), value));
                 } else if name.starts_with("Quality") && !past_item_level {
@@ -265,7 +308,11 @@ pub fn parse_item(text: &str) -> Option<Item> {
                     speed = number(&c[1]);
                 } else if DAMAGE.is_match(line) {
                     for c in RANGE.captures_iter(&line.replace(',', "")) {
-                        hit += (number(&c[1]) + number(&c[2])) / 2.0;
+                        let average = (number(&c[1]) + number(&c[2])) / 2.0;
+                        hit += average;
+                        if line.starts_with("Physical") {
+                            physical += average;
+                        }
                     }
                 }
             }
@@ -279,14 +326,15 @@ pub fn parse_item(text: &str) -> Option<Item> {
             continue;
         }
         let mut header = Modifier::default();
+        let mut header_desecrated = false;
         for line in section {
             if line.starts_with('{') {
                 header = read_header(line);
+                header_desecrated = line.starts_with("{ Desecrated");
                 header.part = Some(HEADER_PART + item.mods.len());
                 continue;
             }
-            if line.starts_with("Note:")
-                || matches!(*line, "Corrupted" | "Mirrored" | "Unidentified")
+            if line.starts_with("Note:") || line.starts_with("Unidentified") || MARKS.contains(line)
             {
                 continue;
             }
@@ -298,6 +346,8 @@ pub fn parse_item(text: &str) -> Option<Item> {
                 Kind::Other => marked_kind(&line[text.len()..]),
                 kind => kind,
             };
+            item.extras.desecrated |=
+                header_desecrated || line[text.len()..].contains("(desecrated)");
             let fractured = header.fractured || line[text.len()..].contains("(fractured)");
             item.mods.push(Modifier {
                 ranged: (full != text).then_some(full),
@@ -315,6 +365,7 @@ pub fn parse_item(text: &str) -> Option<Item> {
 
     if speed > 0.0 && hit > 0.0 {
         item.add("DPS", (hit * speed * 10.0).round() / 10.0);
+        item.extras.physical_dps = physical * speed;
     }
     // Catalysts change what a modifier shows, so its number wouldn't give its tier.
     let catalyst = text.lines().any(|l| l.starts_with("Quality ("));

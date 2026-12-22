@@ -119,15 +119,62 @@ main {
   padding: 0 8px 8px;
 }
 #message,
-#import-message,
-#update {
+#import-message {
   margin: 0 8px 8px;
   padding: 6px 10px;
   border-left: 3px solid var(--head);
   background: var(--card);
 }
-#update {
-  border-color: var(--good);
+#update-status.error {
+  color: var(--bad);
+}
+/* A button that is working: a line along its bottom edge fills to --done, or moves if
+   how long it takes isn't known. */
+.busy {
+  position: relative;
+  overflow: hidden;
+}
+button.busy:disabled {
+  opacity: 1;
+}
+.busy::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--done, 40%);
+  height: 3px;
+  background: var(--head);
+}
+.busy:not([style*="--done"])::after {
+  animation: working 0.9s ease-in-out infinite;
+}
+@keyframes working {
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 250%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .busy::after {
+    animation: none !important;
+  }
+}
+/* Something new to see in that tab. */
+.dot {
+  position: relative;
+}
+.dot::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--good);
 }
 #licenses {
   max-height: 60vh;
@@ -139,8 +186,31 @@ main {
 #import-message.error {
   border-color: var(--bad);
 }
-#settings {
-  max-width: 44rem;
+/* As many columns as fit, so a wide window is used. Items stay in order across the rows,
+   newest first. Gear and settings are read down each column, which leaves no gaps. */
+#cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 27rem), 1fr));
+  align-items: start;
+  column-gap: 8px;
+}
+#gear {
+  columns: 27rem;
+  column-gap: 8px;
+}
+#gear .card {
+  break-inside: avoid;
+}
+.columns {
+  columns: 3 30rem;
+  column-gap: 32px;
+}
+.panel {
+  break-inside: avoid;
+  padding-bottom: 18px;
+}
+.panel > :first-child {
+  margin-top: 0;
 }
 #settings #import-message {
   margin: 8px 0 0;
@@ -159,10 +229,12 @@ small {
   border-bottom: 1px solid var(--line);
 }
 .row > span {
+  flex: 1;
   min-width: 0;
 }
 .row button,
-.row select {
+.row select,
+.row input[type="text"] {
   flex: none;
   width: 12rem;
 }
@@ -216,6 +288,9 @@ summary {
 #code {
   flex: 1;
   min-width: 0;
+}
+input[type="text"] {
+  box-sizing: border-box;
   padding: 5px 8px;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -414,13 +489,141 @@ h2 {
   margin-top: 8px;
 }
 
+/* What to search for, with the lowest roll to accept on the right, then what it found. */
+.prices .group {
+  display: flex;
+  justify-content: space-between;
+}
+.prices label {
+  display: flex;
+  gap: 8px;
+}
+.prices input[type="checkbox"] {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0.2rem 0 0;
+}
+.prices .off {
+  opacity: 0.55;
+}
+.filters,
+.listings {
+  display: grid;
+  align-items: center;
+  column-gap: 14px;
+}
+.filters {
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 3px;
+}
+.listings {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.stepper {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(3rem, auto) 1.6rem;
+  align-items: center;
+  text-align: center;
+}
+.stepper button {
+  padding: 0;
+  line-height: 1.5;
+}
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 3px 18px;
+}
+.options > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* The lowest and highest to accept. */
+.limits {
+  display: flex;
+  gap: 4px;
+  justify-content: end;
+}
+.limits input {
+  width: 3.6rem;
+  padding: 1px 4px;
+  text-align: center;
+}
+.stepper {
+  justify-self: end;
+}
+.estimate {
+  font-size: 1.25rem;
+}
+/* One listing. Pointing at it shows the whole item. */
+.listing {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  margin: 0 -6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.listing:hover,
+.listing:focus-visible {
+  background: var(--button);
+}
+.badge {
+  padding: 0 5px;
+  border: 1px solid;
+  border-radius: 4px;
+  font-size: 0.87rem;
+  white-space: nowrap;
+}
+.floating {
+  position: fixed;
+  z-index: 1;
+  width: min(27rem, calc(100vw - 32px));
+  box-sizing: border-box;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.5);
+  pointer-events: none;
+}
+
 /* The popup window is transparent and sized to #report. */
 .popup {
   background: transparent;
   overflow: hidden;
 }
 .popup #report {
+  display: flex;
+  position: relative;
+  width: max-content;
+  align-items: flex-start;
+  gap: 6px;
+}
+.popup .report {
   width: 28rem;
+}
+.popup .prices {
+  box-sizing: border-box;
+  width: 28rem;
+  overflow-y: auto;
+}
+/* Every listing's details, on top of each other over the item's card. */
+.all-details {
+  display: grid;
+  position: absolute;
+  top: 0;
+  left: 0;
+  align-items: start;
+  pointer-events: none;
+}
+.all-details .card {
+  grid-area: 1 / 1;
+  width: 28rem;
+}
+.all-details .card:not(.shown),
+.covered {
+  visibility: hidden;
 }
 .popup .card {
   margin: 0;

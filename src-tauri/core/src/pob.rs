@@ -1,7 +1,7 @@
 //! Reads a build saved by Path of Building 2: equipped gear and resistance totals.
 
 use crate::character::{Resistance, Resistances};
-use crate::item::{number, score_mods, Item, Kind, Modifier, Rarity};
+use crate::item::{number, score_mods, Extras, Item, Kind, Modifier, Rarity};
 use crate::{mods, weapon};
 use regex::{Captures, Regex};
 use roxmltree::{Document, Node};
@@ -184,6 +184,7 @@ fn parse_pob_item(text: &str, slot: &'static str) -> Item {
         .map_or(lines.len(), |i| i + 1);
 
     let mut item = Item {
+        class: String::new(),
         name: lines
             .iter()
             .skip(1)
@@ -199,6 +200,7 @@ fn parse_pob_item(text: &str, slot: &'static str) -> Item {
         other: vec![],
         unidentified: false,
         estimated: false,
+        extras: Extras::default(),
     };
 
     let mut show = |name: String, value: Option<&str>, unit: (&str, &str)| {

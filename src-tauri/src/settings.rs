@@ -56,6 +56,13 @@ pub struct Settings {
     pub mode: Mode,
     pub text_size: TextSize,
     pub theme: Theme,
+    /// The league to check prices in, as the trade site writes it. Empty means prices are off.
+    pub league: String,
+    /// The lowest rolls a price check starts with: "tier", "any" or a percentage. See
+    /// `Search::accept`.
+    pub lowest_roll: String,
+    /// The player's account name on the trade site, to point out their own listings.
+    pub account: String,
     /// Look for new versions automatically.
     pub check_updates: bool,
 }
@@ -69,6 +76,9 @@ impl Default for Settings {
             mode: Mode::Popup,
             text_size: TextSize::Medium,
             theme: Theme::System,
+            league: String::new(),
+            lowest_roll: "tier".into(),
+            account: String::new(),
             check_updates: true,
         }
     }

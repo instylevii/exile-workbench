@@ -1,5 +1,7 @@
 mod data;
 mod import;
+mod ninja;
+mod prices;
 mod settings;
 mod updates;
 mod windows;
@@ -49,6 +51,8 @@ struct App {
     /// Goes up when a popup opens or closes, so an old one can't close a newer one.
     popup_id: AtomicU64,
     mode_items: Mutex<Vec<(Mode, CheckMenuItem<Wry>)>>,
+    /// The window that had the keyboard before the player typed in the overlay.
+    keyboard_from: Mutex<isize>,
     /// The newer version that can be installed, if any.
     update: Mutex<Option<String>>,
     update_item: Mutex<Option<MenuItem<Wry>>>,
@@ -167,6 +171,7 @@ fn sync_build(app: &AppHandle) {
 
 fn hide_popup(app: &AppHandle) {
     app.state::<App>().popup_id.fetch_add(1, Ordering::SeqCst);
+    stop_typing(app.clone());
     if let Some(popup) = app.get_webview_window("popup") {
         windows::hide(&popup);
     }
@@ -209,9 +214,12 @@ fn on_copied(app: &AppHandle, text: &str) {
     let state = app.state::<App>();
     // Without a data folder there is still a report, just nothing to compare with.
     let folder = data_folder(&state).unwrap_or_default();
-    let Some(report) = data::check_item(&folder, state.build().as_ref(), text) else {
+    let Some(mut report) = data::check_item(&folder, state.build().as_ref(), text) else {
         return;
     };
+    if let Some(search) = &mut report.search {
+        search.accept(&state.settings().lowest_roll);
+    }
     *state.cursor.lock().unwrap() = windows::cursor();
     // The main window always gets it for the history. The popup answers with place_popup.
     let _ = app.emit_to("main", "report", &report);
@@ -362,7 +370,10 @@ fn close_on_input(app: &AppHandle, is_open: impl Fn() -> bool) {
         };
         let mut left_game = false;
         if last_check.elapsed() >= POLL {
-            left_game = !can_read_items();
+            let typing = app
+                .get_webview_window("popup")
+                .is_some_and(|p| windows::is_active(&p));
+            left_game = !typing && !can_read_items();
             last_check = Instant::now();
         }
         if is_open() && (esc_pressed || left_game || (clicked && !on_popup())) {
@@ -375,9 +386,14 @@ fn close_on_input(app: &AppHandle, is_open: impl Fn() -> bool) {
     }
 }
 
-/// Called by the popup page once it has drawn the report and knows its size.
+/// Called by the popup page once it has drawn the report and knows its size. Returns a
+/// number for this popup. If it isn't `clickable`, clicks go through to the game.
 #[tauri::command]
-fn place_popup(app: AppHandle, state: State<App>, width: f64, height: f64) {
+fn place_popup(app: AppHandle, state: State<App>, width: f64, height: f64, clickable: bool) -> u64 {
+    if let Some(popup) = app.get_webview_window("popup") {
+        let _ = popup.set_ignore_cursor_events(!clickable);
+        windows::let_clicks_activate(&popup, false);
+    }
     let cursor = *state.cursor.lock().unwrap();
     windows::show_popup(&app, cursor, width, height);
     let id = state.popup_id.fetch_add(1, Ordering::SeqCst) + 1;
@@ -386,6 +402,53 @@ fn place_popup(app: AppHandle, state: State<App>, width: f64, height: f64) {
             app.state::<App>().popup_id.load(Ordering::SeqCst) == id
         })
     });
+    id
+}
+
+/// Whether the player is pointing at a box in the overlay that needs typing. Clicking one is the
+/// only way the overlay takes the keyboard from the game.
+#[tauri::command]
+fn allow_typing(app: AppHandle, state: State<App>, allowed: bool) {
+    let Some(popup) = app.get_webview_window("popup") else {
+        return;
+    };
+    if allowed && !windows::is_active(&popup) {
+        *state.keyboard_from.lock().unwrap() = windows::active_window();
+    }
+    windows::let_clicks_activate(&popup, allowed);
+}
+
+/// The player clicked one.
+#[tauri::command]
+fn start_typing(app: AppHandle) {
+    if let Some(popup) = app.get_webview_window("popup") {
+        windows::take_keyboard(&popup);
+        let _ = popup.as_ref().set_focus(); // the page inside it
+    }
+}
+
+/// Gives the keyboard back, unless the player already went to another window.
+#[tauri::command]
+fn stop_typing(app: AppHandle) {
+    let popup = app.get_webview_window("popup");
+    if popup.is_some_and(|p| windows::is_active(&p)) {
+        windows::activate(*app.state::<App>().keyboard_from.lock().unwrap());
+    }
+}
+
+/// For clicks on the empty part of the overlay's window.
+#[tauri::command]
+fn close_popup(app: AppHandle) {
+    hide_popup(&app);
+}
+
+/// For when prices arrive. Does nothing if that popup is already closed.
+#[tauri::command]
+fn resize_popup(app: AppHandle, state: State<App>, id: u64, width: f64, height: f64) {
+    let cursor = *state.cursor.lock().unwrap();
+    if state.popup_id.load(Ordering::SeqCst) == id {
+        windows::show_popup(&app, cursor, width, height);
+    }
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -485,6 +548,7 @@ pub fn run() {
             cursor: Mutex::new((0, 0)),
             popup_id: AtomicU64::new(0),
             mode_items: Mutex::new(vec![]),
+            keyboard_from: Mutex::new(0),
             update: Mutex::default(),
             update_item: Mutex::default(),
         })
@@ -503,6 +567,15 @@ pub fn run() {
             get_gear,
             equip,
             place_popup,
+            resize_popup,
+            allow_typing,
+            start_typing,
+            stop_typing,
+            close_popup,
+            prices::get_leagues,
+            ninja::going_price,
+            prices::check_price,
+            prices::open_trade_site,
             import::check_import,
             import::import_build,
             import::read_clipboard,
@@ -515,7 +588,7 @@ pub fn run() {
             apply_theme(&handle, handle.state::<App>().settings().theme);
 
             let popup = app.get_webview_window("popup").expect("popup window");
-            popup.set_ignore_cursor_events(true)?; // clicks go through to the game
+            popup.set_ignore_cursor_events(true)?; // until place_popup says otherwise
             let main = app.get_webview_window("main").expect("main window");
             windows::move_to_second_monitor(&main);
             if !std::env::args().any(|a| a == "--minimized") {

@@ -1,5 +1,7 @@
 use crate::character::{Resistance, Resistances};
 use crate::item::{parse_item, Item, Modifier, Rarity};
+use crate::market::Market;
+use crate::trade::Search;
 use regex::Regex;
 use serde::Serialize;
 use std::sync::LazyLock;
@@ -78,6 +80,10 @@ pub struct Report {
     pub slots: Vec<&'static str>,
     pub comparisons: Vec<Comparison>,
     pub lines: Vec<Line>,
+    /// How to look for its price, if it can be searched for.
+    pub search: Option<Search>,
+    /// How to find its going price, if it is currency or a unique.
+    pub market: Option<Market>,
     /// The copied text, so the item can be saved as equipped later.
     pub text: String,
 }
@@ -255,7 +261,10 @@ pub fn report(
         }
     }
 
+    let search = Search::new(&item);
     Some(Report {
+        market: Market::new(&item, search.is_some()),
+        search,
         verdict,
         name: item.name,
         rarity: item.rarity,

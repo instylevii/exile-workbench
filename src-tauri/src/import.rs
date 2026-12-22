@@ -30,16 +30,24 @@ pub fn adopt_save_file(settings: &mut Settings, imported: &Path) -> bool {
     }
 }
 
-/// Gets one import code. Only ever called for a link the user has just pasted.
-async fn download(site: &str, address: &str) -> Result<String, String> {
-    let problem = |e: reqwest::Error| format!("Couldn't get the build from {site}: {e}");
-    let client = reqwest::Client::builder()
+/// For everything the app gets from the web, apart from updates.
+pub fn web_client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
         .user_agent(concat!("ExileWorkbench/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(15))
         .https_only(true)
         .build()
+}
+
+/// Gets one import code. Only ever called for a link the user has just pasted.
+async fn download(site: &str, address: &str) -> Result<String, String> {
+    let problem = |e: reqwest::Error| format!("Couldn't get the build from {site}: {e}");
+    let mut response = web_client()
+        .map_err(problem)?
+        .get(address)
+        .send()
+        .await
         .map_err(problem)?;
-    let mut response = client.get(address).send().await.map_err(problem)?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Err(format!("{site} doesn't have that build. Check the link."));
     }

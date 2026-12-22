@@ -12,6 +12,7 @@ import {
   type Modifier,
   type Rarity,
 } from "./item";
+import { hasPrice, pricePanel } from "./prices";
 import { reportCard, type Report } from "./report";
 
 interface Settings {
@@ -20,6 +21,10 @@ interface Settings {
   mode: "popup" | "both" | "window";
   textSize: "small" | "medium" | "large";
   theme: "system" | "light" | "dark";
+  league: string;
+  /** "tier", "any" or a percentage. */
+  lowestRoll: string;
+  account: string;
   checkUpdates: boolean;
   swapped: { buildSaved: number; slots: string[] };
 }
@@ -47,7 +52,7 @@ interface GearSlot {
 
 const HISTORY_SIZE = 20;
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
-const items = $("#history");
+const cards = $("#cards");
 const gear = $("#gear");
 const message = $("#message");
 const importMessage = $("#import-message");
@@ -57,6 +62,9 @@ const systemLight = matchMedia("(prefers-color-scheme: light)");
 const autostart = $<HTMLInputElement>("#autostart");
 const checkUpdates = $<HTMLInputElement>("#check-updates");
 const mode = $<HTMLSelectElement>("#mode");
+const league = $<HTMLSelectElement>("#league");
+const lowestRoll = $<HTMLSelectElement>("#lowest-roll");
+const account = $<HTMLInputElement>("#account");
 
 let settings: Settings;
 
@@ -84,6 +92,23 @@ function showTab(name: string) {
   }
   say("");
   if (name === "gear") void attempt(loadGear);
+  if (name === "settings") void attempt(loadLeagues);
+}
+
+/** Selects the saved league. Adds it if the list isn't loaded, or no longer has it. */
+function showLeague() {
+  if (![...league.options].some((option) => option.value === settings.league)) {
+    league.append(new Option(settings.league));
+  }
+  league.value = settings.league;
+}
+
+/** Gets the leagues from the trade site, the first time Settings is opened. */
+async function loadLeagues() {
+  if (league.options.length > 2) return;
+  const names = await invoke<string[]>("get_leagues");
+  league.replaceChildren(new Option("Off", ""), ...names.map((name) => new Option(name)));
+  showLeague();
 }
 
 function gearCard({ slot, name, rarity, properties, mods, estimated }: GearSlot) {
@@ -111,8 +136,21 @@ async function loadGear() {
   gear.replaceChildren(...slots.map(gearCard));
 }
 
+/** Adds the price panel to an item's card, or says how to switch prices on. */
+function priceCheck(card: HTMLElement, report: Report) {
+  if (!settings.league) {
+    showTab("settings");
+    league.focus();
+    say("Choose your league to check prices.");
+    return;
+  }
+  const old = card.querySelector(".prices");
+  if (old) old.remove();
+  else card.append(pricePanel(report, settings.league));
+}
+
 function addReport(report: Report) {
-  items.querySelector(".empty")?.remove();
+  cards.querySelector(".empty")?.remove();
   const card = reportCard(report);
   const actions = el("div", "actions");
   for (const slot of report.slots) {
@@ -126,9 +164,19 @@ function addReport(report: Report) {
     );
     actions.append(button);
   }
-  card.append(actions);
-  items.prepend(card);
-  while (items.children.length > HISTORY_SIZE) items.lastElementChild!.remove();
+  if (hasPrice(report)) {
+    const button = el("button", "", "Price Check");
+    button.title = "See what it sells for";
+    button.addEventListener("click", () => priceCheck(card, report));
+    actions.append(button);
+  }
+  if (actions.children.length) card.append(actions);
+  cards.prepend(card);
+  // The window has just come up to show this item.
+  if (settings.mode !== "popup") showTab("history");
+  // Without the overlay, this is where its price shows.
+  if (settings.mode === "window" && settings.league && hasPrice(report)) priceCheck(card, report);
+  while (cards.children.length > HISTORY_SIZE) cards.lastElementChild!.remove();
 }
 
 function describeBuild(status: Status) {
@@ -176,9 +224,11 @@ async function refresh() {
   theme.value = settings.theme;
   mode.value = settings.mode;
   checkUpdates.checked = settings.checkUpdates;
-  $("#version").textContent = status.version;
-  $("#update").hidden = !status.update;
-  $("#update span").textContent = `Version ${status.update} is available. `;
+  showLeague();
+  lowestRoll.value = settings.lowestRoll;
+  account.value = settings.account;
+  ({ version, update: available } = status);
+  showUpdate();
   autostart.checked = await isEnabled();
   return status;
 }
@@ -196,6 +246,9 @@ for (const button of document.querySelectorAll<HTMLElement>("nav button")) {
   button.addEventListener("click", () => showTab(button.dataset.tab!));
 }
 mode.addEventListener("change", () => attempt(() => save({ mode: mode.value as Settings["mode"] })));
+lowestRoll.addEventListener("change", () => attempt(() => save({ lowestRoll: lowestRoll.value })));
+account.addEventListener("change", () => attempt(() => save({ account: account.value.trim() })));
+league.addEventListener("change", () => attempt(() => save({ league: league.value })));
 textSize.addEventListener("change", () => attempt(() => save({ textSize: textSize.value as Settings["textSize"] })));
 theme.addEventListener("change", () => attempt(() => save({ theme: theme.value as Settings["theme"] })));
 systemLight.addEventListener("change", applyAppearance);
@@ -269,21 +322,59 @@ $("#import").addEventListener("submit", async (event) => {
 });
 $("#stop-build").addEventListener("click", () => attempt(() => save({ pobBuild: null })));
 
-const checkNow = () =>
-  attempt(async () => {
-    say("Checking for updates…");
-    const version = await invoke<string | null>("check_for_update");
-    say(version ? "" : "You have the latest version.");
-  });
-$("#check-now").addEventListener("click", checkNow);
-checkUpdates.addEventListener("change", () => attempt(() => save({ checkUpdates: checkUpdates.checked })));
+const checkButton = $<HTMLButtonElement>("#check-now");
 const install = $<HTMLButtonElement>("#install-update");
-install.addEventListener("click", async () => {
-  install.disabled = true;
-  say("Downloading the update…");
-  await attempt(() => invoke("install_update")); // the app closes if this works
-  install.disabled = false;
-});
+const updateStatus = $("#update-status");
+/** Checking is often too quick to see, so its progress shows for at least this long. */
+const SHOW_PROGRESS = 900;
+let updating = false;
+let version = "";
+let available: string | null = null;
+
+/** Offers the update, if there is one. A dot on the Settings tab shows it from the other tabs. */
+function showUpdate(checked = false) {
+  const tab = $('[data-tab="settings"]');
+  tab.classList.toggle("dot", !!available);
+  tab.title = available ? "An update is available" : "";
+  if (updating) return;
+  checkButton.hidden = !!available;
+  install.hidden = !available;
+  const note = available ? ` (${available} is available)` : checked ? " (latest version)" : "";
+  say(version + note, false, updateStatus);
+}
+
+/** Runs one step of an update. Its progress shows inside the button, so nothing around it moves. */
+async function updateStep(button: HTMLButtonElement, doing: string, step: () => Promise<void>) {
+  if (updating) return;
+  const label = button.textContent;
+  updating = button.disabled = true;
+  button.classList.add("busy");
+  button.textContent = doing;
+  const shown = new Promise((resolve) => setTimeout(resolve, SHOW_PROGRESS));
+  let problem = "";
+  try {
+    await step();
+  } catch (error) {
+    problem = String(error);
+  }
+  await shown;
+  updating = button.disabled = false;
+  button.classList.remove("busy");
+  button.style.removeProperty("--done");
+  button.textContent = label;
+  showUpdate(true);
+  if (problem) say(problem, true, updateStatus);
+}
+
+const checkNow = () =>
+  updateStep(checkButton, "Checking…", async () => {
+    available = await invoke<string | null>("check_for_update");
+  });
+checkButton.addEventListener("click", checkNow);
+checkUpdates.addEventListener("change", () => attempt(() => save({ checkUpdates: checkUpdates.checked })));
+install.addEventListener("click", () =>
+  updateStep(install, "Downloading…", () => invoke("install_update")), // the app closes if this works
+);
 $("#show-licenses").addEventListener("click", () =>
   attempt(async () => {
     const licenses = $("#licenses");
@@ -294,12 +385,20 @@ $("#show-licenses").addEventListener("click", () =>
 );
 
 const self = getCurrentWebviewWindow();
-void self.listen("check-updates", checkNow);
+void self.listen("check-updates", () => {
+  showTab("settings");
+  $("#update").scrollIntoView({ block: "center" });
+  void checkNow();
+});
+void self.listen<number>("update-progress", ({ payload }) => {
+  install.style.setProperty("--done", `${payload}%`);
+  install.textContent = payload < 100 ? `Downloading… ${payload}%` : "Installing…";
+});
 void self.listen<Report>("report", ({ payload }) => addReport(payload));
 void self.listen<boolean>("game-active", ({ payload }) => showWatching(payload));
 void self.listen("settings-changed", () => attempt(async () => void (await refresh())));
 
-showTab("items");
+showTab("history");
 void attempt(async () => {
   const status = await refresh();
   if (!status.dataFolderOk) {

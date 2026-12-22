@@ -10,6 +10,7 @@ import {
   type Modifier,
   type Rarity,
 } from "./item";
+import type { Market, Search } from "./prices";
 
 // Mirrors the Rust types in src-tauri/core/src/compare.rs.
 interface Comparison {
@@ -30,6 +31,10 @@ export interface Report {
   slots: string[];
   comparisons: Comparison[];
   lines: { text: string; kind: string }[];
+  /** How to look for its price, if it can be searched for. */
+  search: Search | null;
+  /** Currency and uniques have a going price on poe.ninja. */
+  market: Market | null;
   text: string;
 }
 
@@ -52,14 +57,14 @@ function comparisonTable({ slot, name, rarity, verdict, changes, lost }: Compari
   if (!changes.length) table.append(el("div", "wide", "No scored stats change."));
   if (lost.length && brief) {
     const count = lost.length === 1 ? "1 modifier that isn't" : `${lost.length} modifiers that aren't`;
-    table.append(el("div", "wide muted", `Also loses ${count} scored. See the Items tab.`));
+    table.append(el("div", "wide muted", `Also loses ${count} scored. See History.`));
   } else if (lost.length) {
     table.append(el("div", "group", "Also Loses (Not Scored)"), ...lost.map((text) => keyWordText(text, "wide")));
   }
   return table;
 }
 
-/** `brief` leaves out what can wait until you look at the Items tab. */
+/** `brief` leaves out what can wait until you look at History. */
 export function reportCard(report: Report, brief = false): HTMLElement {
   const { verdict, name, rarity, properties, mods, comparisons, lines } = report;
   const card = el("article", `card report ${verdict}`);

@@ -1,0 +1,775 @@
+//! Builds trade site searches for items like the one the player copied.
+
+use crate::item::{number, parse_item, Item, Kind, Modifier, Rarity};
+use crate::mods::base_name;
+use base64::{engine::general_purpose::URL_SAFE, Engine};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::sync::LazyLock;
+
+const SITE: &str = "https://www.pathofexile.com/trade2/search/poe2";
+
+struct Stat {
+    id: &'static str,
+    text: &'static str,
+    shape: String,
+}
+
+static STATS: LazyLock<Vec<Stat>> = LazyLock::new(|| {
+    include_str!("../data/trade.tsv")
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once('\t'))
+        .map(|(id, text)| {
+            // Which of the two an item has isn't clear from its text, so both are searched.
+            let text = text.trim_end_matches(" (Local)");
+            let shape = shape(text);
+            Stat { id, text, shape }
+        })
+        .collect()
+});
+
+macro_rules! re {
+    ($name:ident, $pattern:expr) => {
+        static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($pattern).unwrap());
+    };
+}
+
+re!(NUMBER, r"[+-]?(?:\d+(?:\.\d+)?|#)");
+re!(RANGED, r"[\d.]+\(([\d.]+)-([\d.]+)\)");
+// What buyers usually look for. The rest start switched off, so they don't narrow the search.
+re!(
+    WANTED,
+    r"(?i)(to maximum (life|mana|energy shield)$|increased maximum (life|mana|energy shield)|resistances?$|spirit|movement speed|rarity of items|to level of|to all attributes|(attack|cast|skill) speed|critical|deflect|damage)"
+);
+// Contains words from `WANTED`, but few look for it.
+re!(
+    UNWANTED,
+    r"(?i)(thorns|taken|per second|on kill|leech|recouped|duration|reduced|\bwhile\b|\bif you\b|against you)"
+);
+re!(RESISTANCE, r"^([+-]\d+)% to (.+?) Resistances?$");
+// Already part of the armour, evasion and energy shield the item shows.
+re!(
+    LOCAL_DEFENCE,
+    r"(?i)^(\+\d+ to (armour|evasion rating|maximum energy shield)|\d+% increased (armour|evasion( rating)?|energy shield)((,| and) (armour|evasion( rating)?|energy shield))*)$"
+);
+// Already part of the DPS.
+re!(
+    LOCAL_DAMAGE,
+    r"(?i)^(adds \d+ to \d+ \w+ damage|\d+% increased (physical damage|attack speed))$"
+);
+
+/// The text with its numbers taken out, to match modifiers whatever they rolled.
+fn shape(text: &str) -> String {
+    NUMBER.replace_all(text, "#").to_lowercase()
+}
+
+/// What `text` rolled where the site's text has a #. The site uses the middle of "# to #".
+/// `None` if a number that never changes is different.
+fn rolled(text: &str, site: &str) -> Option<Option<f64>> {
+    let mut rolls = vec![];
+    for (ours, theirs) in NUMBER.find_iter(text).zip(NUMBER.find_iter(site)) {
+        let ours = number(ours.as_str().trim_start_matches('+'));
+        if theirs.as_str().ends_with('#') {
+            rolls.push(ours);
+        } else if ours != number(theirs.as_str().trim_start_matches('+')) {
+            return None;
+        }
+    }
+    let average = rolls.iter().sum::<f64>() / rolls.len() as f64;
+    Some((!rolls.is_empty()).then_some(average))
+}
+
+/// How many percent lower than its own roll to accept, where a tier isn't known.
+const CLOSE: u32 = 10;
+
+/// `value` less a percentage of it, without more decimals than it had.
+fn lower(value: f64, percent: u32) -> f64 {
+    let decimals = if value.fract() == 0.0 { 1.0 } else { 10.0 };
+    let lower = value - value.abs() * f64::from(percent) / 100.0;
+    // Without the tiny extra, 72 can come out as 71.99999 and become 71.
+    (lower * decimals + 1e-6).floor() / decimals
+}
+
+/// `value` of the modifier's text with every number at the bottom of its tier, and at the top.
+fn tier_of(m: &Modifier, value: impl Fn(&str) -> Option<f64>) -> Option<(f64, f64)> {
+    let ranged = m.ranged.as_ref().filter(|r| RANGED.is_match(r));
+    // Some tiers are one number, such as movement speed.
+    let ranged = ranged.or(m.tier.map(|_| &m.text))?;
+    let end = |which| value(&RANGED.replace_all(ranged, which));
+    Some((end("$1")?, end("$2")?))
+}
+
+/// What a modifier adds to total elemental resistance, if that is all it does.
+fn elemental_resistance(text: &str) -> Option<f64> {
+    let c = RESISTANCE.captures(text)?;
+    let elements = match &c[2] {
+        "all Elemental" => 3,
+        kinds => {
+            let kinds: Vec<_> = kinds.split(" and ").collect();
+            if !kinds
+                .iter()
+                .all(|k| matches!(*k, "Fire" | "Cold" | "Lightning"))
+            {
+                return None;
+            }
+            kinds.len()
+        }
+    };
+    Some(number(c[1].trim_start_matches('+')) * elements as f64)
+}
+
+/// The site's name for a kind of item. Not all of them: others are searched for by type.
+fn category(class: &str) -> Option<&'static str> {
+    Some(match class {
+        "Rings" => "accessory.ring",
+        "Amulets" => "accessory.amulet",
+        "Belts" => "accessory.belt",
+        "Helmets" => "armour.helmet",
+        "Body Armours" => "armour.chest",
+        "Gloves" => "armour.gloves",
+        "Boots" => "armour.boots",
+        "Shields" => "armour.shield",
+        "Bucklers" => "armour.buckler",
+        "Foci" => "armour.focus",
+        "Quivers" => "armour.quiver",
+        "Bows" => "weapon.bow",
+        "Crossbows" => "weapon.crossbow",
+        "Quarterstaves" => "weapon.warstaff",
+        "Staves" => "weapon.staff",
+        "Spears" => "weapon.spear",
+        "Flails" => "weapon.flail",
+        "Wands" => "weapon.wand",
+        "Sceptres" => "weapon.sceptre",
+        "Talismans" => "weapon.talisman",
+        "Daggers" => "weapon.dagger",
+        "Claws" => "weapon.claw",
+        "One Hand Maces" => "weapon.onemace",
+        "Two Hand Maces" => "weapon.twomace",
+        "One Hand Swords" => "weapon.onesword",
+        "Two Hand Swords" => "weapon.twosword",
+        "One Hand Axes" => "weapon.oneaxe",
+        "Two Hand Axes" => "weapon.twoaxe",
+        _ => return None,
+    })
+}
+
+/// Which part of a search a filter belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// One of the modifiers that count towards `Search::need`.
+    Stat,
+    Equipment,
+    Type,
+    /// Yes or no.
+    Misc(bool),
+    /// The exact item type.
+    Base,
+}
+
+/// One thing to search for, which can be switched off or made less strict.
+#[derive(Debug, Clone, Serialize)]
+pub struct Filter {
+    pub text: String,
+    /// What the item has, if it has a number.
+    pub value: Option<f64>,
+    /// The lowest and highest to accept. `None` accepts any.
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    /// The lowest and highest roll of the modifier's tier, if that is known.
+    pub tier: Option<(f64, f64)>,
+    pub on: bool,
+    /// Counts towards `Search::need`. The others are always needed while they are on.
+    pub counted: bool,
+    /// About the item itself, such as its item level, not what it gives.
+    pub option: bool,
+    #[serde(skip)]
+    place: Place,
+    /// The site's ids for it. Usually one: when there are more, an item only ever has one of them.
+    #[serde(skip)]
+    ids: Vec<&'static str>,
+}
+
+/// A search for items like one the player copied.
+#[derive(Debug, Clone, Serialize)]
+pub struct Search {
+    pub filters: Vec<Filter>,
+    /// How many of the counted filters an item needs. All of them would find almost nothing.
+    pub need: usize,
+    #[serde(skip)]
+    name: Option<String>,
+    #[serde(skip)]
+    base: Option<String>,
+    #[serde(skip)]
+    category: Option<&'static str>,
+    #[serde(skip)]
+    unique: bool,
+}
+
+/// What the player changed in a search. Has every filter, in the same order.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Choice {
+    /// Whether it is on, its minimum and its maximum.
+    pub filters: Vec<(bool, Option<f64>, Option<f64>)>,
+    pub need: usize,
+}
+
+fn filter(text: &str, value: Option<f64>, ids: Vec<&'static str>) -> Filter {
+    Filter {
+        text: text.to_string(),
+        value,
+        min: value,
+        max: None,
+        tier: None,
+        on: true,
+        counted: true,
+        option: false,
+        place: Place::Stat,
+        ids,
+    }
+}
+
+/// A filter for something about the item itself.
+fn option(text: &str, value: Option<f64>, on: bool, place: Place, id: &'static str) -> Filter {
+    Filter {
+        min: value.filter(|v| *v > 0.0),
+        on,
+        counted: false,
+        option: true,
+        place,
+        ..filter(text, value, vec![id])
+    }
+}
+
+/// A filter for each modifier the site knows.
+fn modifiers(item: &Item) -> Vec<Filter> {
+    let shows = |names: &[&str]| {
+        item.properties
+            .iter()
+            .any(|(n, _)| names.contains(&n.as_str()))
+    };
+    let has_defences = shows(&["Armour", "Evasion", "Energy Shield"]);
+    let has_dps = shows(&["DPS"]);
+
+    let mut found: Vec<Filter> = vec![];
+    let mut add = |new: Filter, site: &str| {
+        let Some(same) = found.iter_mut().find(|f| f.ids == new.ids) else {
+            found.push(new);
+            return;
+        };
+        // The site adds up modifiers with the same text.
+        let total = same.value.zip(new.value).map(|(a, b)| a + b);
+        let text = match total {
+            Some(total) if site.matches('#').count() == 1 => site.replace('#', &total.to_string()),
+            _ => same.text.clone(),
+        };
+        // One without a known tier counts as what it rolled.
+        let tier = |f: &Filter| f.tier.or(f.value.map(|v| (lower(v, CLOSE), v)));
+        let tiers = tier(same).zip(tier(&new));
+        let known = same.tier.is_some() || new.tier.is_some();
+        *same = Filter {
+            tier: tiers.filter(|_| known).map(|(a, b)| (a.0 + b.0, a.1 + b.1)),
+            on: same.on || new.on,
+            ..filter(&text, total, std::mem::take(&mut same.ids))
+        };
+    };
+    for m in &item.mods {
+        let from = match m.kind {
+            Kind::Rune | Kind::Enchant => continue, // not part of what the item is
+            Kind::Implicit => "implicit.",
+            _ => "explicit.",
+        };
+        if item.rarity != Rarity::Unique {
+            if (has_defences && LOCAL_DEFENCE.is_match(&m.text))
+                || (has_dps && LOCAL_DAMAGE.is_match(&m.text))
+            {
+                continue;
+            }
+            if let Some(total) = elemental_resistance(&m.text) {
+                let site = "+#% total Elemental Resistance";
+                let text = site.replace('#', &total.to_string());
+                let id = "pseudo.pseudo_total_elemental_resistance";
+                let new = Filter {
+                    tier: tier_of(m, elemental_resistance),
+                    ..filter(&text, Some(total), vec![id])
+                };
+                add(new, site);
+                continue;
+            }
+        }
+        let wanted = shape(&m.text);
+        let same: Vec<_> = STATS
+            .iter()
+            .filter(|s| s.id.starts_with(from) && s.shape == wanted)
+            .filter_map(|s| Some((s, rolled(&m.text, s.text)?)))
+            .collect();
+        if let Some((stat, value)) = same.first() {
+            let ids = same.iter().map(|(s, _)| s.id).collect();
+            let new = Filter {
+                tier: tier_of(m, |text| rolled(text, stat.text).flatten()),
+                on: m.kind != Kind::Implicit
+                    && WANTED.is_match(&m.text)
+                    && !UNWANTED.is_match(&m.text),
+                ..filter(&m.text, *value, ids)
+            };
+            add(new, stat.text);
+        }
+    }
+    found
+}
+
+/// The armour, evasion, energy shield and DPS, the way the site compares them: with 20%
+/// quality, unless the item is corrupted and can't get it.
+fn totals(item: &Item) -> impl Iterator<Item = Filter> + '_ {
+    let quality = item.extras.quality;
+    let improves = quality < 20.0 && !corrupted(item);
+    let more = if improves {
+        1.2 / (1.0 + quality / 100.0)
+    } else {
+        1.0
+    };
+    item.properties.iter().filter_map(move |(name, value)| {
+        let value = number(value);
+        let (id, total) = match name.as_str() {
+            "Armour" => ("ar", value * more),
+            "Evasion" => ("ev", value * more),
+            "Energy Shield" => ("es", value * more),
+            "DPS" => ("dps", value + item.extras.physical_dps * (more - 1.0)),
+            _ => return None,
+        };
+        let total = total.floor();
+        let note = if total > value { " at 20% Quality" } else { "" };
+        Some(Filter {
+            counted: false,
+            place: Place::Equipment,
+            ..filter(&format!("{total} {name}{note}"), Some(total), vec![id])
+        })
+    })
+}
+
+fn corrupted(item: &Item) -> bool {
+    item.extras.marks.iter().any(|m| m.ends_with("Corrupted"))
+}
+
+/// Item level, sockets, whether it is corrupted and so on.
+fn options(item: &Item, base: Option<&str>, category: Option<&str>) -> Vec<Filter> {
+    let extras = &item.extras;
+    let normal = item.rarity == Rarity::Normal;
+    let mut found = vec![];
+    if let Some(base) = base.filter(|_| category.is_some()) {
+        found.push(option(
+            &format!("Base: {base}"),
+            None,
+            false,
+            Place::Base,
+            "",
+        ));
+    }
+    if extras.level > 0.0 {
+        // Crafters pay for a high item level. On finished items it hardly matters.
+        let (text, level) = (format!("Item Level {}", extras.level), Some(extras.level));
+        found.push(option(&text, level, normal, Place::Type, "ilvl"));
+    }
+    let improvable = item.properties.iter().any(|(name, _)| {
+        matches!(
+            name.as_str(),
+            "Armour" | "Evasion" | "Energy Shield" | "DPS"
+        )
+    });
+    if improvable || extras.quality > 0.0 {
+        // Anyone can add up to 20%.
+        let text = format!("Quality {}%", extras.quality);
+        let (value, on) = (Some(extras.quality), extras.quality > 20.0);
+        found.push(option(&text, value, on, Place::Type, "quality"));
+    }
+    if improvable || extras.sockets > 0 {
+        let (value, on) = (Some(extras.sockets as f64), normal && extras.sockets > 0);
+        let (id, text) = ("rune_sockets", format!("Sockets {}", extras.sockets));
+        found.push(option(&text, value, on, Place::Equipment, id));
+    }
+    let is = corrupted(item);
+    let text = if is { "Corrupted" } else { "Not Corrupted" };
+    found.push(option(text, None, true, Place::Misc(is), "corrupted"));
+    for (mark, id) in [
+        ("Twice Corrupted", "twice_corrupted"),
+        ("Mirrored", "mirrored"),
+        ("Sanctified", "sanctified"),
+    ] {
+        if extras.marks.contains(&mark) {
+            found.push(option(mark, None, true, Place::Misc(true), id));
+        }
+    }
+    if item.mods.iter().any(|m| m.fractured) {
+        let id = "fractured_item";
+        found.push(option("Fractured", None, false, Place::Misc(true), id));
+    }
+    if extras.desecrated {
+        let id = "desecrated";
+        found.push(option("Desecrated", None, false, Place::Misc(true), id));
+    }
+    found
+}
+
+impl Search {
+    /// `None` if there is no useful search for it.
+    pub(crate) fn new(item: &Item) -> Option<Self> {
+        if item.extras.currency {
+            return None;
+        }
+        let unique = item.rarity == Rarity::Unique;
+        let (name, last) = match item.name.split_once(", ") {
+            Some((name, base)) => (Some(name), Some(base)),
+            None => (None, None),
+        };
+        let base = last.or_else(|| base_name(&item.name));
+        let mut filters = modifiers(item);
+        let count = filters.len();
+        // Rolls matter more than the exact type, unless there aren't any.
+        let category = category(&item.class).filter(|_| !unique && count > 0);
+        if category.is_none() && base.is_none() {
+            return None;
+        }
+        if unique {
+            // It is priced by its name.
+            filters.iter_mut().for_each(|f| f.on = false);
+        } else if !filters.iter().any(|f| f.on) {
+            filters.iter_mut().for_each(|f| f.on = true);
+        }
+        let on = filters.iter().filter(|f| f.on).count();
+        if !unique && count > 0 {
+            filters.splice(0..0, totals(item));
+        }
+        filters.extend(options(item, base, category));
+        Some(Self {
+            filters,
+            // Up to three are few enough to want them all.
+            need: on - on / 4,
+            name: name.filter(|_| unique).map(str::to_string),
+            base: base.map(str::to_string),
+            category,
+            unique,
+        })
+    }
+
+    /// For text copied from the game.
+    pub fn of(text: &str) -> Option<Self> {
+        Self::new(&parse_item(text)?)
+    }
+
+    /// Sets every minimum by the player's setting: "tier" for the lowest roll of the same tier,
+    /// "any", or how many percent lower than the item's own roll. Leaves maximums open.
+    pub fn accept(&mut self, lowest: &str) {
+        for filter in self.filters.iter_mut().filter(|f| !f.option) {
+            let close = |percent| filter.value.map(|value| lower(value, percent));
+            filter.min = match (lowest, lowest.parse()) {
+                ("any", _) => None,
+                (_, Ok(percent)) => close(percent),
+                _ => filter.tier.map(|(min, _)| min).or(close(CLOSE)),
+            };
+        }
+    }
+
+    pub fn choose(&mut self, choice: &Choice) {
+        for (filter, (on, min, max)) in self.filters.iter_mut().zip(&choice.filters) {
+            filter.on = *on;
+            // Only a number can have a different one.
+            filter.min = filter.value.and(*min);
+            filter.max = filter.value.and(*max);
+        }
+        self.need = choice.need;
+    }
+
+    /// The search as the site writes it.
+    pub fn query(&self) -> Value {
+        let rarity = if self.unique { "unique" } else { "nonunique" };
+        let mut kind = json!({ "rarity": { "option": rarity } });
+        if let Some(category) = self.category {
+            kind["category"] = json!({ "option": category });
+        }
+        let mut query = json!({
+            "status": { "option": "available" },
+            "filters": { "type_filters": { "filters": kind } },
+        });
+        if let Some(name) = &self.name {
+            query["name"] = json!(name);
+        }
+
+        let mut stats = vec![];
+        let mut same_base = self.category.is_none();
+        for filter in self.filters.iter().filter(|f| f.on) {
+            let mut range = json!({});
+            for (end, value) in [("min", filter.min), ("max", filter.max)] {
+                if let Some(value) = value {
+                    range[end] = json!(value);
+                }
+            }
+            let any = range == json!({});
+            for id in &filter.ids {
+                let group = match filter.place {
+                    Place::Stat if any => {
+                        stats.push(json!({ "id": id }));
+                        continue;
+                    }
+                    Place::Stat => {
+                        stats.push(json!({ "id": id, "value": range }));
+                        continue;
+                    }
+                    Place::Base => {
+                        same_base = true;
+                        continue;
+                    }
+                    Place::Misc(yes) => {
+                        range = json!({ "option": yes.to_string() });
+                        "misc_filters"
+                    }
+                    // Any armour or DPS is the same as not asking.
+                    _ if any => continue,
+                    Place::Equipment => "equipment_filters",
+                    Place::Type => "type_filters",
+                };
+                query["filters"][group]["filters"][*id] = range.clone();
+            }
+        }
+        if let Some(base) = self.base.as_ref().filter(|_| same_base) {
+            query["type"] = json!(base);
+        }
+        let most = self.filters.iter().filter(|f| f.on && f.counted).count();
+        query["stats"] = if stats.is_empty() {
+            json!([{ "type": "and", "filters": [] }])
+        } else {
+            let need = self.need.clamp(1, most);
+            json!([{ "type": "count", "value": { "min": need }, "filters": stats }])
+        };
+        query
+    }
+
+    /// The address of this search on the site, which reads it from the end of the address.
+    pub fn address(&self, league: &str) -> String {
+        let search = URL_SAFE.encode(gzip(self.query().to_string().as_bytes()));
+        format!("{SITE}/{}/{search}", encode(league))
+    }
+}
+
+/// Makes a league's name safe to put in an address.
+pub fn encode(league: &str) -> String {
+    league
+        .bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(b).to_string()
+            }
+            b => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    !data.iter().fold(!0, |crc, byte| {
+        (0..8).fold(crc ^ u32::from(*byte), |crc, _| {
+            (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg())
+        })
+    })
+}
+
+fn gzip(data: &[u8]) -> Vec<u8> {
+    let mut packed = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff];
+    packed.extend(miniz_oxide::deflate::compress_to_vec(data, 9));
+    packed.extend(crc32(data).to_le_bytes());
+    packed.extend((data.len() as u32).to_le_bytes());
+    packed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(text: &str) -> Search {
+        let mut search = Search::of(text).unwrap();
+        search.accept("10");
+        search
+    }
+
+    fn search(text: &str) -> Value {
+        close(text).query()
+    }
+
+    const RING: &str = "Item Class: Rings\nRarity: Rare\nTest Loop\nSapphire Ring\n--------\nItem Level: 75\n--------\n+25% to Cold Resistance (implicit)\n--------\n+80 to maximum Life\n+10% to all Elemental Resistances\n+20% to Chaos Resistance\nAdds 2 to 6 Physical Damage to Attacks\n+20 to Strength";
+
+    #[test]
+    fn searches_for_similar_rares() {
+        let q = search(RING);
+        assert_eq!(
+            q["filters"]["type_filters"]["filters"]["category"]["option"],
+            "accessory.ring"
+        );
+        assert!(q.get("type").is_none());
+        let group = &q["stats"][0];
+        assert_eq!(group["type"], "count");
+        let min = |id: &str| {
+            let filters = group["filters"].as_array().unwrap();
+            let found = filters.iter().find(|f| f["id"] == id);
+            found.map(|f| f["value"]["min"].as_f64().unwrap())
+        };
+        assert_eq!(min("explicit.stat_3299347043"), Some(72.0)); // life
+        assert_eq!(min("explicit.stat_2923486259"), Some(18.0)); // chaos resistance
+        assert_eq!(min("pseudo.pseudo_total_elemental_resistance"), Some(49.0));
+        // Life, elemental, chaos and damage: one can be missing. Strength starts off.
+        assert_eq!(group["filters"].as_array().unwrap().len(), 4);
+        assert_eq!(group["value"]["min"], 3);
+    }
+
+    #[test]
+    fn uses_totals_instead_of_the_modifiers_in_them() {
+        let q = search("Item Class: Boots\nRarity: Rare\nTest Span\nFlexile Sabatons\n--------\nArmour: 200\nEvasion Rating: 100\n--------\nItem Level: 80\n--------\n33% increased Armour and Evasion\n+100 to maximum Life\n30% increased Movement Speed");
+        let totals = &q["filters"]["equipment_filters"]["filters"];
+        // The site compares armour with 20% quality.
+        assert_eq!(totals["ar"]["min"], 216.0);
+        assert_eq!(totals["ev"]["min"], 108.0);
+        assert_eq!(q["stats"][0]["filters"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn searches_for_uniques_by_name() {
+        let q = search("Item Class: Helmets\nRarity: Unique\nBlood Price\nFierce Greathelm\n--------\nArmour: 593\n--------\nItem Level: 81\n--------\n+200 to maximum Life");
+        assert_eq!(q["name"], "Blood Price");
+        assert_eq!(q["type"], "Fierce Greathelm");
+        assert_eq!(q["stats"][0]["filters"], json!([]));
+        assert!(q["filters"].get("equipment_filters").is_none());
+    }
+
+    #[test]
+    fn searches_for_plain_items_by_type() {
+        let q =
+            search("Item Class: Rings\nRarity: Normal\nSapphire Ring\n--------\nItem Level: 80");
+        assert_eq!(q["type"], "Sapphire Ring");
+        assert_eq!(q["filters"]["type_filters"]["filters"]["ilvl"]["min"], 80.0);
+        let currency = "Item Class: Stackable Currency\nRarity: Currency\nTest Orb\n--------\nStack Size: 1/10";
+        assert!(Search::of(currency).is_none());
+    }
+
+    #[test]
+    fn filters_can_be_changed() {
+        let mut ring = Search::of(RING).unwrap();
+        let on: Vec<_> = ring.filters.iter().map(|f| f.text.as_str()).collect();
+        assert_eq!(on[0], "+55% total Elemental Resistance");
+        let choice = Choice {
+            filters: vec![
+                (true, Some(30.0), None),
+                (true, Some(60.0), Some(99.0)),
+                (false, None, None),
+                (false, None, None),
+                (false, None, None),
+                (true, None, None),
+            ],
+            need: 4, // more than are on
+        };
+        ring.choose(&choice);
+        let group = &ring.query()["stats"][0];
+        assert_eq!(group["value"]["min"], 2);
+        assert_eq!(group["filters"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            group["filters"][1]["value"],
+            json!({ "min": 60.0, "max": 99.0 })
+        );
+        assert_eq!(
+            ring.query()["type"],
+            "Sapphire Ring",
+            "the base was switched on"
+        );
+    }
+
+    #[test]
+    fn accepts_the_same_tier() {
+        let mut ring = Search::of(RING).unwrap();
+        let find = |ring: &Search, text: &str| {
+            let found = ring.filters.iter().find(|f| f.text.ends_with(text));
+            found.unwrap().clone()
+        };
+        ring.accept("tier");
+        assert_eq!(find(&ring, "Life").tier, Some((80.0, 99.0)));
+        assert_eq!(find(&ring, "Life").min, Some(80.0));
+        assert_eq!(find(&ring, "Life").max, None);
+        assert_eq!(find(&ring, "Chaos Resistance").min, Some(20.0));
+        // The implicit's range isn't known, so it counts as 22-25. The other is three
+        // elements of its own tier.
+        let total = find(&ring, "Elemental Resistance");
+        let (low, high) = total.tier.unwrap();
+        assert!(low > 22.0 && low < 55.0 && high >= 55.0, "{low}-{high}");
+
+        ring.accept("0");
+        assert_eq!(find(&ring, "Life").min, Some(80.0));
+        ring.accept("any");
+        let filters = &ring.query()["stats"][0]["filters"];
+        let life = json!({ "id": "explicit.stat_3299347043" });
+        assert!(filters.as_array().unwrap().contains(&life));
+
+        let ranged = Modifier {
+            ranged: Some("Adds 2(1-3) to 6(5-8) Fire Damage".into()),
+            ..Modifier::default()
+        };
+        let middle = |text: &str| rolled(text, "Adds # to # Fire Damage").flatten();
+        assert_eq!(tier_of(&ranged, middle), Some((3.0, 5.5)));
+    }
+
+    #[test]
+    fn searches_by_what_was_done_to_an_item() {
+        let boots = "Item Class: Boots\nRarity: Rare\nTest Span\nFlexile Sabatons\n--------\nQuality: +25% (augmented)\nArmour: 200\n--------\nSockets: S S \n--------\nItem Level: 80\n--------\n+100 to maximum Life\n30% increased Movement Speed (desecrated)\n10% increased Light Radius\n--------\nCorrupted";
+        let search = Search::of(boots).unwrap();
+        let on = |text: &str| search.filters.iter().find(|f| f.text == text).map(|f| f.on);
+        assert_eq!(on("200 Armour"), Some(true), "can't get more quality");
+        assert_eq!(on("Corrupted"), Some(true));
+        assert_eq!(on("Item Level 80"), Some(false));
+        assert_eq!(on("Sockets 2"), Some(false));
+        assert_eq!(on("Desecrated"), Some(false));
+        let mut same_tier = search.clone();
+        same_tier.accept("tier");
+        let speed = same_tier.filters.iter().find(|f| f.text.ends_with("Speed"));
+        assert_eq!(speed.unwrap().min, Some(30.0), "a tier of one number");
+        assert_eq!(on("10% increased Light Radius"), Some(false));
+        let filters = &search.query()["filters"];
+        assert_eq!(filters["type_filters"]["filters"]["quality"]["min"], 25.0);
+        let corrupted = &filters["misc_filters"]["filters"]["corrupted"];
+        assert_eq!(corrupted["option"], "true");
+    }
+
+    #[test]
+    fn any_armour_is_not_searched_for() {
+        let mut helmet = Search::of("Item Class: Helmets\nRarity: Rare\nTest Crown\nFierce Greathelm\n--------\nArmour: 300\n--------\nItem Level: 81\n--------\n+100 to maximum Life").unwrap();
+        helmet.accept("any");
+        assert!(helmet.query()["filters"].get("equipment_filters").is_none());
+    }
+
+    #[test]
+    fn adds_up_modifiers_with_the_same_text() {
+        let text = "Item Class: Belts\nRarity: Rare\nTest Coil\nOrnate Belt\n--------\nItem Level: 75\n--------\n+49 to maximum Life\n+100 to maximum Life";
+        let belt = close(text);
+        assert_eq!(belt.filters.iter().filter(|f| f.counted).count(), 1);
+        assert_eq!(belt.filters[0].text, "149 to maximum Life");
+        assert_eq!(belt.filters[0].min, Some(134.0));
+    }
+
+    #[test]
+    fn numbers_that_never_change_must_match() {
+        assert_eq!(rolled("5% per 10 Life", "#% per 10 Life"), Some(Some(5.0)));
+        assert_eq!(rolled("5% per 20 Life", "#% per 10 Life"), None);
+        assert_eq!(lower(-10.0, 10), -11.0);
+        assert_eq!(lower(80.0, 10), 72.0);
+        assert_eq!(lower(7.3, 0), 7.3);
+    }
+
+    #[test]
+    fn address_holds_the_search() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        let address = close(RING).address("Test League");
+        let packed = address
+            .strip_prefix("https://www.pathofexile.com/trade2/search/poe2/Test%20League/")
+            .unwrap();
+        let packed = URL_SAFE.decode(packed).unwrap();
+        let json = miniz_oxide::inflate::decompress_to_vec(&packed[10..packed.len() - 8]).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&json).unwrap(),
+            search(RING)
+        );
+    }
+}

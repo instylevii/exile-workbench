@@ -80,13 +80,21 @@ fn tier(known: &Known, tags: &[&str]) -> Option<(usize, usize)> {
     Some((better + 1, levels.len()))
 }
 
-fn tags_of(name: &str) -> Vec<&'static str> {
+/// The item type in a name, and its tags.
+fn base_of(name: &str) -> Option<&'static (&'static str, &'static str)> {
     // Magic items have extra words around the type, and some types contain others.
-    let base = BASES
+    BASES
         .iter()
         .filter(|(base, _)| name.contains(base))
-        .max_by_key(|(base, _)| base.len());
-    base.map_or(vec![], |(_, tags)| tags.split(',').collect())
+        .max_by_key(|(base, _)| base.len())
+}
+
+pub(crate) fn base_name(name: &str) -> Option<&'static str> {
+    base_of(name).map(|(base, _)| *base)
+}
+
+fn tags_of(name: &str) -> Vec<&'static str> {
+    base_of(name).map_or(vec![], |(_, tags)| tags.split(',').collect())
 }
 
 /// Adds the range each number could roll: "+43 to..." and "+(40-59) to..." make

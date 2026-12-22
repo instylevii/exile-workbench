@@ -4670,6 +4670,7 @@ dependencies = [
  "regex",
  "roxmltree",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

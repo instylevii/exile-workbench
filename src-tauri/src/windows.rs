@@ -11,10 +11,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_ESCAPE, VK_LBUTTON,
     VK_RBUTTON,
 };
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-    PeekMessageW, SetWindowPos, ShowWindow, HWND_TOPMOST, MSG, PM_REMOVE, SWP_NOACTIVATE,
-    SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WM_HOTKEY,
+    GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+    GetWindowThreadProcessId, PeekMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, MSG, PM_REMOVE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
+    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WM_HOTKEY, WS_EX_NOACTIVATE,
 };
 
 const CURSOR_GAP: f64 = 24.0;
@@ -34,6 +36,65 @@ pub fn hide(window: &WebviewWindow) {
     if let Some(hwnd) = handle(window) {
         unsafe { ShowWindow(hwnd, SW_HIDE) };
     }
+}
+
+pub fn is_active(window: &WebviewWindow) -> bool {
+    handle(window).is_some_and(|hwnd| hwnd == unsafe { GetForegroundWindow() })
+}
+
+pub fn active_window() -> isize {
+    unsafe { GetForegroundWindow() as isize }
+}
+
+/// Whether a click can make a window active, like any other window. It normally can't, so the
+/// game keeps the keyboard.
+pub fn let_clicks_activate(window: &WebviewWindow, allowed: bool) {
+    let Some(hwnd) = handle(window) else { return };
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let never = WS_EX_NOACTIVATE as isize;
+        let new = if allowed {
+            style & !never
+        } else {
+            style | never
+        };
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new);
+    }
+}
+
+/// Makes a window active. Not Tauri's set_focus(): when Windows refuses, that presses Alt to
+/// get around it, which the game would receive.
+pub fn activate(window: isize) {
+    unsafe { SetForegroundWindow(window as HWND) };
+}
+
+/// Makes this window active, if a click didn't already.
+pub fn take_keyboard(window: &WebviewWindow) {
+    if let Some(hwnd) = handle(window).filter(|_| !is_active(window)) {
+        activate(hwnd as isize);
+    }
+}
+
+/// Opens a web address in the default browser. Never pass it anything but a full https address:
+/// Windows would run a file or program instead.
+pub fn open_in_browser(address: &str) -> bool {
+    if !address.starts_with("https://") {
+        return false;
+    }
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (open, address) = (wide("open"), wide(address));
+    let none = std::ptr::null();
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            open.as_ptr(),
+            address.as_ptr(),
+            none,
+            none,
+            SW_SHOWNORMAL,
+        )
+    };
+    result as isize > 32 // anything lower is an error
 }
 
 /// Whether PoE 2 is the active window. The title alone isn't enough: a browser tab or a

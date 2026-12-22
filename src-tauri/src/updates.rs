@@ -1,6 +1,7 @@
 //! Checks GitHub for new versions. Nothing is installed until the user clicks the button.
 
 use crate::App;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -38,13 +39,25 @@ pub async fn check_for_update(app: AppHandle) -> Result<Option<String>, String> 
 }
 
 /// Downloads the update, checks its signature and starts the installer, which restarts the app.
+/// Tells the window how much is downloaded, as a percentage, whenever that changes.
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
     let update = find(&app)
         .await?
         .ok_or("You already have the latest version.")?;
+    let (done, last) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let progress = |size: usize, total: Option<u64>| {
+        let done = done.fetch_add(size, Ordering::Relaxed) + size;
+        let Some(total) = total.filter(|t| *t > 0) else {
+            return;
+        };
+        let percent = (done as u64 * 100 / total).min(100) as usize;
+        if last.swap(percent, Ordering::Relaxed) != percent {
+            let _ = app.emit_to("main", "update-progress", percent);
+        }
+    };
     update
-        .download_and_install(|_, _| {}, || {})
+        .download_and_install(progress, || {})
         .await
         .map_err(|e| format!("Couldn't install the update: {e}"))
 }

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Price checks in the overlay. Choose your league in **Settings**, then copy an item: an estimated price and the cheapest similar listings on the trade site show next to the comparison straight away.
+- Searches start with the modifiers buyers usually want, each at the lowest roll of its tier. Switch modifiers on or off, and type any minimum or maximum. **Lowest Roll** in **Settings** changes where minimums start.
+- Price checks can also use the item's base, item level, quality, sockets, and whether it's corrupted.
+- Estimates leave out listings that look too cheap to be real, and count each seller once.
+- Point at a listing to see the whole item. Enter your **Account Name** in **Settings** to mark your own.
+- Currency, runes, essences, omens and similar items show their going price from poe.ninja, each and for your stack. Uniques show it next to the trade site's prices.
+- The Items tab is now **History**: the last 20 items you copied, wherever their results show.
+- **Price Check** in **History** does the same, and **Open in Browser** opens the search on the trade site.
+- Clicks on the overlay no longer reach PoE 2 while it shows a price check.
+- Checking for updates and installing them show their progress inside the button in **Settings**. A green dot on the Settings tab means there's a new version.
+- Wide and maximized windows show items, gear and settings in columns, instead of one stretched list.
+
 ## 0.2.0
 
 - Results show in an overlay by default, however many monitors you have. The Automatic mode is gone. Choose **Overlay**, **Overlay and App** or **App** in **Settings**.
