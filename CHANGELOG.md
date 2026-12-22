@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Price checks only look at items of the same rarity, so magic items no longer lower the price of a normal one. Uncheck **Rarity** to include the others. Normal items also start with their exact base.
 - Windows now shows InstyleVII as the publisher in **Startup apps**, **Installed apps** and Task Manager, instead of "github".
 
 ## 0.3.0

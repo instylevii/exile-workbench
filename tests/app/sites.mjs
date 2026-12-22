@@ -43,6 +43,8 @@ const currency = {
 
 export async function startSites() {
   const requests = [];
+  /** What each search asked for. */
+  const queries = [];
   /** Tests change these to try other answers. */
   const answers = { build: null, busy: false };
   const answer = (path) => {
@@ -60,7 +62,11 @@ export async function startSites() {
   };
   const server = createServer((request, response) => {
     requests.push(request.url);
-    request.resume();
+    let sent = "";
+    request.on("data", (part) => (sent += part));
+    request.on("end", () => {
+      if (request.url.includes("/api/trade2/search/")) queries.push(JSON.parse(sent).query);
+    });
     const busy = answers.busy && request.url.includes("/search/");
     const found = busy ? { error: { message: "Too many" } } : answer(request.url);
     response.writeHead(busy ? 429 : found ? 200 : 404, busy ? { "Retry-After": "30" } : {});
@@ -70,6 +76,7 @@ export async function startSites() {
   return {
     address: `http://127.0.0.1:${server.address().port}`,
     requests,
+    queries,
     answers,
     searches: () => requests.filter((path) => path.includes("/api/trade2/search/")).length,
     stop: () =>

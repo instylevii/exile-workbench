@@ -166,6 +166,8 @@ enum Place {
     Misc(bool),
     /// The exact item type.
     Base,
+    /// The same rarity, instead of any but unique.
+    Rarity,
 }
 
 /// The tier of a modifier that a filter covers.
@@ -435,10 +437,22 @@ fn options(item: &Item, base: Option<&str>, category: Option<&str>) -> Vec<Filte
         found.push(option(
             &format!("Base: {base}"),
             None,
-            false,
+            normal,
             Place::Base,
             "",
         ));
+    }
+    let rarity = match item.rarity {
+        // Gems and other things without a rarity count as normal too.
+        Rarity::Normal if self::category(&item.class).is_some() => Some(("Normal", "normal")),
+        Rarity::Magic => Some(("Magic", "magic")),
+        Rarity::Rare => Some(("Rare", "rare")),
+        _ => None,
+    };
+    if let Some((name, id)) = rarity {
+        // Some orbs only work on normal items, so those can be worth more than magic ones.
+        let text = format!("Rarity: {name}");
+        found.push(option(&text, None, true, Place::Rarity, id));
     }
     if corrupted(item) {
         let place = Place::Misc(true);
@@ -475,8 +489,8 @@ impl Search {
         if category.is_none() && base.is_none() {
             return None;
         }
-        if unique {
-            // It is priced by its name.
+        if unique || item.rarity == Rarity::Normal {
+            // It is priced by its name, or by its type.
             filters.iter_mut().for_each(|f| f.on = false);
         } else if !filters.iter().any(|f| f.on) {
             filters.iter_mut().for_each(|f| f.on = true);
@@ -562,6 +576,11 @@ impl Search {
                     }
                     Place::Base => {
                         same_base = true;
+                        continue;
+                    }
+                    Place::Rarity => {
+                        range = json!({ "option": id });
+                        query["filters"]["type_filters"]["filters"]["rarity"] = range.clone();
                         continue;
                     }
                     Place::Misc(yes) => {
@@ -689,8 +708,45 @@ mod tests {
             search("Item Class: Rings\nRarity: Normal\nSapphire Ring\n--------\nItem Level: 80");
         assert_eq!(q["type"], "Sapphire Ring");
         assert_eq!(q["filters"]["type_filters"]["filters"]["ilvl"]["min"], 80.0);
+        assert_eq!(rarity(&q), "normal");
         let currency = "Item Class: Stackable Currency\nRarity: Currency\nTest Orb\n--------\nStack Size: 1/10";
         assert!(Search::of(currency).is_none());
+    }
+
+    fn rarity(query: &Value) -> &Value {
+        &query["filters"]["type_filters"]["filters"]["rarity"]["option"]
+    }
+
+    #[test]
+    fn normal_items_are_not_compared_with_magic_ones() {
+        let mut belt = Search::of("Item Class: Belts\nRarity: Normal\nHeavy Belt\n--------\nItem Level: 80\n--------\n25% increased Stun Threshold (implicit)").unwrap();
+        belt.accept("tier");
+        let q = belt.query();
+        assert_eq!(rarity(&q), "normal");
+        assert_eq!(q["type"], "Heavy Belt");
+        assert_eq!(q["stats"][0]["filters"], json!([]), "any implicit roll");
+        // Both can be switched off.
+        for filter in &mut belt.filters {
+            filter.on &= !filter.text.starts_with("Rarity: ") && !filter.text.starts_with("Base: ");
+        }
+        let q = belt.query();
+        assert_eq!(rarity(&q), "nonunique");
+        assert!(q.get("type").is_none());
+    }
+
+    #[test]
+    fn items_are_compared_with_their_own_rarity_unless_asked() {
+        let mut ring = Search::of(RING).unwrap();
+        assert_eq!(rarity(&ring.query()), "rare");
+        let same = ring.filters.iter_mut().find(|f| f.text == "Rarity: Rare");
+        same.unwrap().on = false;
+        assert_eq!(rarity(&ring.query()), "nonunique");
+        let magic = "Item Class: Belts\nRarity: Magic\nStout Heavy Belt\n--------\nItem Level: 80\n--------\n+50 to maximum Life";
+        assert_eq!(rarity(&Search::of(magic).unwrap().query()), "magic");
+        let gem = "Item Class: Support Gems\nRarity: Gem\nTest Support\n--------\nLevel: 1";
+        let gem = parse_item(gem).unwrap();
+        let options = options(&gem, None, None);
+        assert!(options.iter().all(|f| !f.text.starts_with("Rarity")));
     }
 
     #[test]

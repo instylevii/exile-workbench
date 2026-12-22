@@ -57,3 +57,11 @@ Implicits: 0
 <ItemSet id="1"><Slot name="Amulet" itemId="1"/></ItemSet>
 </Items>
 </PathOfBuilding2>`;
+
+export const normalBelt = `Item Class: Belts
+Rarity: Normal
+Heavy Belt
+--------
+Item Level: 80
+--------
+25% increased Stun Threshold (implicit)`;

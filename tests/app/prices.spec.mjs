@@ -1,5 +1,5 @@
 import { copy, expect, test } from "./app.mjs";
-import { currency, ring } from "./items.mjs";
+import { currency, normalBelt, ring } from "./items.mjs";
 
 test.use({ settings: { league: "Test League", account: "Me#1234" } });
 
@@ -26,6 +26,19 @@ test("a listing shows its item like every other view", async ({ app: { overlay }
   for (const text of ["Listed Loop", "Sockets", "85-99", "T2", "Corrupted"]) await expect(details).toContainText(text);
   const width = async (locator) => (await locator.boundingBox()).width;
   expect(await width(details)).toBe(await width(overlay.locator(".report")));
+});
+
+test("a normal item is only compared with normal ones", async ({ app: { overlay }, sites }) => {
+  copy(normalBelt);
+  const box = overlay.getByLabel("Rarity: Normal");
+  await expect(box).toBeChecked();
+  await expect(overlay.locator(".estimate")).toBeVisible();
+  await box.uncheck();
+  await overlay.getByRole("button", { name: "Search", exact: true }).click();
+  await expect.poll(() => sites.queries.length).toBe(2);
+  const rarity = (query) => query.filters.type_filters.filters.rarity.option;
+  expect(sites.queries.map(rarity)).toEqual(["normal", "nonunique"]);
+  expect(sites.queries[0].type).toBe("Heavy Belt");
 });
 
 test("the search limit is reported", async ({ app: { overlay }, sites }) => {

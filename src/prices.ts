@@ -364,7 +364,7 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     for (const filter of filters.filter((filter) => filter.option)) {
       const option = el("div");
       if (filter.value !== null) option.append(el("span", "", filter.text), limit(filter, "min", true));
-      else if (filter.text.startsWith("Base: ")) option.append(row(filter)[0]);
+      else if (/^(Base|Rarity): /.test(filter.text)) option.append(row(filter)[0]);
       else option.append(el("span", "bad", filter.text)); // such as Corrupted
       options.append(option);
     }

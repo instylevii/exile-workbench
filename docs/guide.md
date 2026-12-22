@@ -54,8 +54,8 @@ Select a league in **Settings** → **Price Checks**. Copying an item then also 
 | Item                                         | Search                                                                              |
 | -------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Unique                                       | Name and type                                                                       |
-| Magic or rare                                | Item type and commonly sought modifiers, each at the same tier or better            |
-| Normal                                       | Item type, item level and sockets                                                   |
+| Magic or rare                                | Item type, rarity and commonly sought modifiers, each at the same tier or better    |
+| Normal                                       | Item type, rarity, item level and sockets                                           |
 | Currency, runes, essences, omens and similar | No search. Shows the current price from [poe.ninja](https://poe.ninja/poe2/economy) |
 
 Unique items also show a poe.ninja price, which does not account for rolls.
@@ -64,7 +64,8 @@ Unique items also show a poe.ninja price, which does not account for rolls.
 
 - **Modifiers:** select a modifier to include or exclude it. When four or more are included, **Modifiers Needed** sets how many an item must have.
 - **Values:** select a box, enter a number and press `Enter`. An empty box accepts any value. The overlay receives keyboard input until you finish.
-- **Base:** include it when the item type itself is valuable.
+- **Base:** include it when the item type itself is valuable. Included by default for normal items.
+- **Rarity:** included by default, to find only items of the same rarity. Exclude it to find any rarity except unique.
 - **Corrupted items:** compared only with other corrupted items.
 - **Lowest Roll:** sets the default minimum values, in **Settings**.
 

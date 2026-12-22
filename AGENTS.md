@@ -89,6 +89,8 @@ Commit at natural points as the work goes, on the release branch (now `next-rele
 
 ## Which tests to run
 
+Save builds and full test runs for a finished batch of changes, not each one. While working, run only the quickest check that covers the change, such as `npm test` for item rules. Build a copy for the maintainer to try when they ask, or when a batch is ready.
+
 Run only what the change needs. Everything runs before a release.
 
 | Change                                      | Run                                               |
