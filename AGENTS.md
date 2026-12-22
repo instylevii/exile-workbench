@@ -5,23 +5,23 @@ These rules are for every AI assistant. Change them here, not in tool-specific f
 
 ## Layout
 
-| Path | Contents |
-|---|---|
-| `src-tauri/core/` | Item parsing and comparison rules. Pure Rust: no UI, OS or file access |
-| `src-tauri/src/lib.rs` | App setup, clipboard watcher, tray, commands |
-| `src-tauri/core/src/trade.rs` | Price checks: what to search the trade site for |
-| `src-tauri/core/src/estimate.rs`, `listing.rs` | Price checks: estimating a price, and reading the items in listings |
-| `src-tauri/core/src/market.rs` | Price checks: matching currency and uniques to poe.ninja's lists |
-| `src-tauri/src/prices.rs` | Price checks: searching the trade site within its limits |
-| `src-tauri/src/titlebar.rs` | The title bar's buttons and snap layouts |
-| `src-tauri/src/ninja.rs` | Price checks: going prices and exchange rates from poe.ninja |
-| `src-tauri/core/data/weapons.tsv` | Weapon damage by type, made by `scripts/weapons.mjs` |
-| `src-tauri/core/data/mods.tsv`, `bases.tsv`, `trade.tsv` | Modifier tiers, item types and trade site modifiers, made by `scripts/mods.mjs` |
-| `src-tauri/src/data.rs` | The only code that touches the data folder |
-| `src-tauri/src/import.rs` | Importing from import codes, and pobb.in and poe.ninja links |
-| `src-tauri/src/windows.rs` | Showing windows without taking focus from the game |
-| `tests/app/` | Tests that run the real app |
-| `src/` | Interface: `main.ts` (window), `popup.ts` (overlay), `menu.ts` (tray menu), `report.ts`, `prices.ts` and `item.ts` (shared) |
+| Path                                                     | Contents                                                                                                                    |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `src-tauri/core/`                                        | Item parsing and comparison rules. Pure Rust: no UI, OS or file access                                                      |
+| `src-tauri/src/lib.rs`                                   | App setup, clipboard watcher, tray, commands                                                                                |
+| `src-tauri/core/src/trade.rs`                            | Price checks: what to search the trade site for                                                                             |
+| `src-tauri/core/src/estimate.rs`, `listing.rs`           | Price checks: estimating a price, and reading the items in listings                                                         |
+| `src-tauri/core/src/market.rs`                           | Price checks: matching currency and uniques to poe.ninja's lists                                                            |
+| `src-tauri/src/prices.rs`                                | Price checks: searching the trade site within its limits                                                                    |
+| `src-tauri/src/titlebar.rs`                              | The title bar's buttons and snap layouts                                                                                    |
+| `src-tauri/src/ninja.rs`                                 | Price checks: going prices and exchange rates from poe.ninja                                                                |
+| `src-tauri/core/data/weapons.tsv`                        | Weapon damage by type, made by `scripts/weapons.mjs`                                                                        |
+| `src-tauri/core/data/mods.tsv`, `bases.tsv`, `trade.tsv` | Modifier tiers, item types and trade site modifiers, made by `scripts/mods.mjs`                                             |
+| `src-tauri/src/data.rs`                                  | The only code that touches the data folder                                                                                  |
+| `src-tauri/src/import.rs`                                | Importing from import codes, and pobb.in and poe.ninja links                                                                |
+| `src-tauri/src/windows.rs`                               | Showing windows without taking focus from the game                                                                          |
+| `tests/app/`                                             | Tests that run the real app                                                                                                 |
+| `src/`                                                   | Interface: `main.ts` (window), `popup.ts` (overlay), `menu.ts` (tray menu), `report.ts`, `prices.ts` and `item.ts` (shared) |
 
 ## Data folder contract
 
@@ -66,11 +66,13 @@ The README and other public docs use the same tone. Keep the README a general ov
 - The app only goes online for updates (`updates.rs`), for prices once a league is chosen (`prices.rs`, which also lists the leagues when Settings opens with Price Check on, and `ninja.rs`, which gets each list it needs from poe.ninja's [public API](https://poe.ninja/docs/api) at most once an hour, only during a price check), and for a pobb.in or poe.ninja link the user just pasted (`import.rs`). Check a site's terms before adding it: Maxroll's don't allow automated downloads without permission. Never install an update without a click, and never fetch builds in the background.
 - Credit code or data taken from other projects in `THIRD-PARTY.md`.
 - This repo is public: no real names, emails, PC paths, keys or personal builds in code, tests or commits.
-- Keep dependencies few, and ask before adding one. Playwright is only for tests and isn't shipped.
+- Keep dependencies few, and ask before adding one. Playwright and Biome are only for development and aren't shipped.
+- `rust-toolchain.toml` and `.node-version` set the Rust and Node.js versions, here and on GitHub. Dependabot proposes new Rust versions; move Node.js to each new long-term release by hand.
 
 ## Commands
 
-- `npm run check`: builds the interface, and checks formatting and code
+- `npm run format`: formats every file, and sorts imports
+- `npm run check`: builds the interface, and checks formatting and code with [Biome](https://biomejs.dev), rustfmt and Clippy
 - `npm test`: rules tests, which also run on Linux
 - `npm run test:rust`: all Rust tests
 - `npm run test:app`: builds the app and tests it, offline
@@ -89,13 +91,13 @@ Commit at natural points as the work goes, on the release branch (now `next-rele
 
 Run only what the change needs. Everything runs before a release.
 
-| Change | Run |
-|---|---|
-| Wording, docs | `npm run check` |
-| Layout, styles | The same, and a look at the screen |
-| Rules, saved data | `npm run check` and `npm run test:rust` |
-| Windows, settings, item views, price checks | `npm run check` and `npm run test:app` |
-| A release | `npm run test:all`, then `npm run test:live` once |
+| Change                                      | Run                                               |
+| ------------------------------------------- | ------------------------------------------------- |
+| Wording, docs                               | `npm run check`                                   |
+| Layout, styles                              | The same, and a look at the screen                |
+| Rules, saved data                           | `npm run check` and `npm run test:rust`           |
+| Windows, settings, item views, price checks | `npm run check` and `npm run test:app`            |
+| A release                                   | `npm run test:all`, then `npm run test:live` once |
 
 `test:app` runs the real app with [Playwright](https://playwright.dev), against stand-ins for the trade site, poe.ninja and pobb.in (`tests/app/sites.mjs`). It never reaches the real ones, but it uses the clipboard and briefly shows the overlay. GitHub runs everything except `test:live` on each push to `main` and `next-release`, and again before a release is built.
 

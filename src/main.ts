@@ -2,15 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
-import {
-  el,
-  itemCard,
-  slotLabel,
-  titleCase,
-  type ShownItem,
-} from "./item";
+import { el, itemCard, type ShownItem, slotLabel, titleCase } from "./item";
 import { hasPrice, pricePanel } from "./prices";
-import { plainCard, reportCard, type Report } from "./report";
+import { plainCard, type Report, reportCard } from "./report";
 
 interface Settings {
   dataFolder: string | null;
@@ -158,7 +152,10 @@ function pasteItem(card: HTMLElement, slot: string) {
     problem.textContent = "";
   });
   const actions = el("div", "actions");
-  actions.append(save, textButton("Cancel", () => form.remove()));
+  actions.append(
+    save,
+    textButton("Cancel", () => form.remove()),
+  );
   form.append(box, problem, actions);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -467,8 +464,9 @@ const checkNow = () =>
   });
 checkButton.addEventListener("click", checkNow);
 checkUpdates.addEventListener("change", () => attempt(() => save({ checkUpdates: checkUpdates.checked })));
-install.addEventListener("click", () =>
-  updateStep(install, "Downloading…", () => invoke("install_update")), // the app closes if this works
+install.addEventListener(
+  "click",
+  () => updateStep(install, "Downloading…", () => invoke("install_update")), // the app closes if this works
 );
 const showLicenses = $("#show-licenses");
 showLicenses.addEventListener("click", () =>

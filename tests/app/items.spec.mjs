@@ -2,7 +2,15 @@ import { copy, expect, test } from "./app.mjs";
 import { boots, ring } from "./items.mjs";
 
 /** What every view must show for the boots. */
-const details = ["Sockets", "+148 to maximum Life", "Fractured", "140-159", "T1", "+39% to Cold Resistance", "Corrupted"];
+const details = [
+  "Sockets",
+  "+148 to maximum Life",
+  "Fractured",
+  "140-159",
+  "T1",
+  "+39% to Cold Resistance",
+  "Corrupted",
+];
 
 test("an item looks the same in the overlay, History and Gear", async ({ app: { main, overlay, tab } }) => {
   copy(boots);

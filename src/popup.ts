@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { el, itemTitle } from "./item";
 import { hasPrice, pricePanel } from "./prices";
-import { plainCard, reportCard, type Report } from "./report";
+import { plainCard, type Report, reportCard } from "./report";
 
 const root = document.getElementById("report")!;
 const self = getCurrentWebviewWindow();

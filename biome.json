@@ -1,0 +1,18 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!package-lock.json", "!src-tauri/gen", "!src-tauri/core/data"] },
+  "formatter": { "useEditorconfig": true, "lineWidth": 120 },
+  "linter": {
+    "rules": {
+      "complexity": { "noImportantStyles": "off" },
+      "style": { "noDescendingSpecificity": "off", "noNonNullAssertion": "off" }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["tests/app/**"],
+      "linter": { "rules": { "correctness": { "noEmptyPattern": "off" } } }
+    }
+  ]
+}

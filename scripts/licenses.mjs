@@ -12,13 +12,24 @@ const licenceFiles = (folder) =>
 const metadata = JSON.parse(
   execFileSync(
     "cargo",
-    ["metadata", "--format-version=1", "--locked", "--filter-platform=x86_64-pc-windows-msvc", "--manifest-path=src-tauri/Cargo.toml"],
+    [
+      "metadata",
+      "--format-version=1",
+      "--locked",
+      "--filter-platform=x86_64-pc-windows-msvc",
+      "--manifest-path=src-tauri/Cargo.toml",
+    ],
     { encoding: "utf8", maxBuffer: 1 << 28 },
   ),
 );
 const packages = metadata.packages
   .filter((p) => p.source)
-  .map((p) => ({ name: `${p.name} ${p.version}`, licence: p.license, url: p.repository, folder: dirname(p.manifest_path) }));
+  .map((p) => ({
+    name: `${p.name} ${p.version}`,
+    licence: p.license,
+    url: p.repository,
+    folder: dirname(p.manifest_path),
+  }));
 
 for (const name of Object.keys(JSON.parse(read("package.json")).dependencies)) {
   const folder = join("node_modules", name);
@@ -37,7 +48,11 @@ for (const p of packages) {
 }
 const line = "=".repeat(80);
 const sections = [...byText].map(
-  ([text, users]) => `${line}\n${users.map((p) => `${p.name} (${p.licence}) ${p.url ?? ""}`.trim()).join("\n")}\n\n${text}`,
+  ([text, users]) =>
+    `${line}\n${users.map((p) => `${p.name} (${p.licence}) ${p.url ?? ""}`.trim()).join("\n")}\n\n${text}`,
 );
-writeFileSync("dist/licenses.txt", [`Exile Workbench\n\n${read("LICENSE")}`, `${line}\n${read("THIRD-PARTY.md")}`, ...sections].join("\n\n") + "\n");
+writeFileSync(
+  "dist/licenses.txt",
+  `${[`Exile Workbench\n\n${read("LICENSE")}`, `${line}\n${read("THIRD-PARTY.md")}`, ...sections].join("\n\n")}\n`,
+);
 console.log(`dist/licenses.txt: ${packages.length} libraries, ${byText.size} texts`);

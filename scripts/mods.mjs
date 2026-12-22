@@ -14,7 +14,8 @@ const write = (file, columns, rows) =>
   writeFileSync(`src-tauri/core/data/${file}`, `${header}\n# ${columns}\n${rows.join("\n")}\n`);
 
 const mods = new Map();
-const entry = /^\t\["([^"]+)"\] = \{ type = "(Prefix|Suffix)", affix = "[^"]*", (.*?), statOrder = .*?level = (\d+), group = "([^"]+)", weightKey = \{([^}]*)\}, weightVal = \{([^}]*)\}/gm;
+const entry =
+  /^\t\["([^"]+)"\] = \{ type = "(Prefix|Suffix)", affix = "[^"]*", (.*?), statOrder = .*?level = (\d+), group = "([^"]+)", weightKey = \{([^}]*)\}, weightVal = \{([^}]*)\}/gm;
 for (const [file, pool] of Object.entries(pools)) {
   for (const [, id, type, lines, level, group, keys, values] of read(`${file}.lua`).matchAll(entry)) {
     const weights = values.split(",").map(Number);
@@ -34,7 +35,9 @@ for (const file of readdirSync(join(data, "Bases")).filter((f) => !notGear.inclu
     if (!name || !tags) continue;
     const type = body.match(/^\s*type = "([^"]+)"/m)?.[1];
     const pool = { Flask: "flask.", Charm: "charm." }[type] ?? "";
-    const kept = [...tags.matchAll(/(\w+) = true/g)].map((m) => pool + m[1]).filter((t) => used.has(t) && t !== "default");
+    const kept = [...tags.matchAll(/(\w+) = true/g)]
+      .map((m) => pool + m[1])
+      .filter((t) => used.has(t) && t !== "default");
     bases.set(name, (bases.get(name) ?? new Set()).add(kept.sort().join(",")));
   }
 }
@@ -45,7 +48,8 @@ const rows = [...mods.values()]
   .map(({ id, type, level, group, tags, lines }) =>
     [id, type, group, level, tags.map(([tag, spawns]) => (spawns ? tag : `!${tag}`)).join(","), ...lines].join("\t"),
   );
-if (bases.size < 500 || rows.length < 500) throw new Error(`Only found ${bases.size} item types and ${rows.length} modifiers`);
+if (bases.size < 500 || rows.length < 500)
+  throw new Error(`Only found ${bases.size} item types and ${rows.length} modifiers`);
 
 // A few names cover item types with different tags. Those are listed without any, so they aren't guessed.
 write(
@@ -59,5 +63,9 @@ write("mods.tsv", "id\ttype\tgroup\tlevel\twhere it can appear (! is where it ca
 const stat = /\["id"\] = "((?:explicit|implicit)\.stat_\d+)",\s*\["text"\] = "((?:[^"\\]|\\.)*)"/g;
 const stats = [...read("TradeSiteStats.lua").matchAll(stat)].filter(([, , text]) => !text.includes("\\"));
 if (stats.length < 2000) throw new Error(`Only found ${stats.length} trade site modifiers`);
-write("trade.tsv", "id\ttext", stats.map(([, id, text]) => `${id}\t${text}`));
+write(
+  "trade.tsv",
+  "id\ttext",
+  stats.map(([, id, text]) => `${id}\t${text}`),
+);
 console.log(`${bases.size} item types, ${rows.length} modifiers, ${stats.length} trade site modifiers`);

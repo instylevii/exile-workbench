@@ -2,7 +2,11 @@
 import { createServer } from "node:http";
 
 const listing = (seller, amount, currency = "exalted") => ({
-  listing: { indexed: new Date(Date.now() - 3_600_000).toISOString(), price: { amount, currency }, account: { name: seller } },
+  listing: {
+    indexed: new Date(Date.now() - 3_600_000).toISOString(),
+    price: { amount, currency },
+    account: { name: seller },
+  },
   item: {
     name: "Listed Loop",
     typeLine: "Sapphire Ring",
@@ -10,7 +14,9 @@ const listing = (seller, amount, currency = "exalted") => ({
     ilvl: 78,
     corrupted: true,
     sockets: [{}],
-    explicitMods: [{ description: "+90 to maximum [Life]", mods: [{ tier: "P2", magnitudes: [{ min: "85", max: "99" }] }] }],
+    explicitMods: [
+      { description: "+90 to maximum [Life]", mods: [{ tier: "P2", magnitudes: [{ min: "85", max: "99" }] }] },
+    ],
   },
 });
 
@@ -66,6 +72,10 @@ export async function startSites() {
     requests,
     answers,
     searches: () => requests.filter((path) => path.includes("/api/trade2/search/")).length,
-    stop: () => new Promise((stopped) => (server.closeAllConnections(), server.close(stopped))),
+    stop: () =>
+      new Promise((stopped) => {
+        server.closeAllConnections();
+        server.close(stopped);
+      }),
   };
 }

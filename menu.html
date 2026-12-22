@@ -7,14 +7,14 @@
   </head>
   <body class="tray">
     <div id="menu" role="menu">
-      <button role="menuitem" class="default" data-choice="open">Open Exile Workbench</button>
+      <button type="button" role="menuitem" class="default" data-choice="open">Open Exile Workbench</button>
       <hr />
-      <button role="menuitemradio" data-mode="popup">Overlay</button>
-      <button role="menuitemradio" data-mode="both">Overlay and App</button>
-      <button role="menuitemradio" data-mode="window">App</button>
+      <button type="button" role="menuitemradio" aria-checked="false" data-mode="popup">Overlay</button>
+      <button type="button" role="menuitemradio" aria-checked="false" data-mode="both">Overlay and App</button>
+      <button type="button" role="menuitemradio" aria-checked="false" data-mode="window">App</button>
       <hr />
-      <button role="menuitem" data-choice="update"></button>
-      <button role="menuitem" data-choice="exit">Exit</button>
+      <button type="button" role="menuitem" data-choice="update"></button>
+      <button type="button" role="menuitem" data-choice="exit">Exit</button>
     </div>
     <script type="module" src="/src/menu.ts"></script>
   </body>

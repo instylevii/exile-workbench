@@ -5,11 +5,11 @@ import {
   itemProperties,
   itemTitle,
   keyWordText,
+  type Rarity,
+  type ShownItem,
   slotLabel,
   splitName,
   titleCase,
-  type Rarity,
-  type ShownItem,
 } from "./item";
 import type { Market, Search } from "./prices";
 

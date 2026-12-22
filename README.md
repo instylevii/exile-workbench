@@ -36,7 +36,7 @@ Exile Workbench reads the clipboard only when you copy an item in game or paste 
 
 ## Development
 
-Requires Rust, Node.js and the Visual Studio C++ Build Tools.
+Requires [Rust](https://rustup.rs), Node.js 26 and the Visual Studio C++ Build Tools. Rustup installs the right Rust version the first time.
 
 ```
 npm install

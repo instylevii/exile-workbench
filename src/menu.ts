@@ -28,7 +28,10 @@ void getCurrentWebviewWindow().listen("open-menu", async () => {
 
 for (const item of items) {
   const { choice, mode } = item.dataset;
-  item.addEventListener("click", () => void (mode ? invoke("choose_mode", { mode }) : invoke("choose_in_menu", { choice })));
+  item.addEventListener(
+    "click",
+    () => void (mode ? invoke("choose_mode", { mode }) : invoke("choose_in_menu", { choice })),
+  );
   // The pointer and the arrow keys move the same highlight.
   item.addEventListener("pointermove", () => item.focus());
   item.addEventListener("pointerleave", () => item.blur());

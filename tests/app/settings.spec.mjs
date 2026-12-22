@@ -63,12 +63,15 @@ test.describe("with a long league name", () => {
     // The stand-in site has other leagues, and the saved one is kept.
     await expect(list.locator("option")).toHaveText(["Choose a League", "Test League", name]);
     await list.click();
-    const space = await list.locator("option").last().evaluate((node) => {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const [text, box] = [range.getBoundingClientRect(), node.getBoundingClientRect()];
-      return { left: text.left - box.left, right: box.right - text.right };
-    });
+    const space = await list
+      .locator("option")
+      .last()
+      .evaluate((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const [text, box] = [range.getBoundingClientRect(), node.getBoundingClientRect()];
+        return { left: text.left - box.left, right: box.right - text.right };
+      });
     expect(space.left).toBeGreaterThan(8);
     expect(space.right).toBeGreaterThanOrEqual(space.left - 1);
   });

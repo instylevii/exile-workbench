@@ -8,38 +8,38 @@
 
 ## Common Tasks
 
-| Task | Steps |
-|---|---|
-| Evaluate an item | Hover over it in game and press `Ctrl+C` |
-| Close the overlay | Press `Esc` or click outside it |
-| Review recent items | Open **History**, which keeps the last 20 items until the app exits |
-| Update equipped gear | Copy the item in game, then select **Set as …** in **History** |
-| Add, change or remove an item | Open **Gear** |
-| Choose what is shown, and where | **Settings** → **Item Results** |
-| Install an update | **Settings** → **Startup and Updates**. A green dot on **Settings** indicates a new version |
-| Exit the app | Right-click the tray icon and select **Exit**. Closing the window keeps the app in the tray |
+| Task                            | Steps                                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------------------------- |
+| Evaluate an item                | Hover over it in game and press `Ctrl+C`                                                    |
+| Close the overlay               | Press `Esc` or click outside it                                                             |
+| Review recent items             | Open **History**, which keeps the last 20 items until the app exits                         |
+| Update equipped gear            | Copy the item in game, then select **Set as …** in **History**                              |
+| Add, change or remove an item   | Open **Gear**                                                                               |
+| Choose what is shown, and where | **Settings** → **Item Results**                                                             |
+| Install an update               | **Settings** → **Startup and Updates**. A green dot on **Settings** indicates a new version |
+| Exit the app                    | Right-click the tray icon and select **Exit**. Closing the window keeps the app in the tray |
 
 ## Import a Build
 
 Paste one of the following into **Settings** → **Import Code**:
 
-| Source | What to paste |
-|---|---|
-| Path of Building 2 | The code from **Import/Export Build** → **Generate** |
-| [pobb.in](https://pobb.in) or [poe.ninja](https://poe.ninja/poe2) | The link to a shared Path of Building build |
-| Mobalytics | The Path of Building code, if the build page provides one |
-| Maxroll | Import the link in Path of Building 2, then paste the code it generates |
+| Source                                                            | What to paste                                                           |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Path of Building 2                                                | The code from **Import/Export Build** → **Generate**                    |
+| [pobb.in](https://pobb.in) or [poe.ninja](https://poe.ninja/poe2) | The link to a shared Path of Building build                             |
+| Mobalytics                                                        | The Path of Building code, if the build page provides one               |
+| Maxroll                                                           | Import the link in Path of Building 2, then paste the code it generates |
 
 Import the build again whenever it changes.
 
 ## Item Comparison
 
-| Verdict | Meaning |
-|---|---|
-| Upgrade | Scored stats only increase |
-| Sidegrade | Some scored stats increase and others decrease |
-| Risky | Loses chaos resistance, may uncap an elemental resistance, or has a dangerous map or trial modifier |
-| Skip | Scored stats only decrease |
+| Verdict   | Meaning                                                                                             |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| Upgrade   | Scored stats only increase                                                                          |
+| Sidegrade | Some scored stats increase and others decrease                                                      |
+| Risky     | Loses chaos resistance, may uncap an elemental resistance, or has a dangerous map or trial modifier |
+| Skip      | Scored stats only decrease                                                                          |
 
 **Scored stats:** resistances, life, mana, energy shield, armour, evasion, spirit, attributes, movement speed and weapon DPS. Other modifiers are shown but do not affect the verdict.
 
@@ -51,11 +51,11 @@ Import the build again whenever it changes.
 
 Select a league in **Settings** → **Price Checks**. Copying an item then also searches the [trade site](https://www.pathofexile.com/trade2) for similar items.
 
-| Item | Search |
-|---|---|
-| Unique | Name and type |
-| Magic or rare | Item type and commonly sought modifiers, each at the same tier or better |
-| Normal | Item type, item level and sockets |
+| Item                                         | Search                                                                              |
+| -------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Unique                                       | Name and type                                                                       |
+| Magic or rare                                | Item type and commonly sought modifiers, each at the same tier or better            |
+| Normal                                       | Item type, item level and sockets                                                   |
 | Currency, runes, essences, omens and similar | No search. Shows the current price from [poe.ninja](https://poe.ninja/poe2/economy) |
 
 Unique items also show a poe.ninja price, which does not account for rolls.
@@ -80,19 +80,19 @@ Point to a listing to view the full item, or select **Open in Browser** to conti
 
 Gear and build data are stored in a private folder by default. To share them with an AI assistant, choose the folder it works in under **Settings** → **Data and Integrations**. The folder must contain a `notes` folder.
 
-| File | Purpose |
-|---|---|
-| `notes/gear/` | Equipped items, one file for each slot |
-| `notes/current-build.md` | A summary of the imported build, for the assistant to read |
-| `notes/character.md` | Optional. Resistance totals to use when no build is imported. The app does not change it |
+| File                     | Purpose                                                                                  |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| `notes/gear/`            | Equipped items, one file for each slot                                                   |
+| `notes/current-build.md` | A summary of the imported build, for the assistant to read                               |
+| `notes/character.md`     | Optional. Resistance totals to use when no build is imported. The app does not change it |
 
 Resistance totals use this format:
 
 ```markdown
-| Stat | Value |
-|---|---|
-| Fire res | 80% |
-| Cold res | Capped |
-| Lightning res | 75% |
-| Chaos res | 19% |
+| Stat          | Value  |
+| ------------- | ------ |
+| Fire res      | 80%    |
+| Cold res      | Capped |
+| Lightning res | 75%    |
+| Chaos res     | 19%    |
 ```

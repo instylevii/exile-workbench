@@ -2,7 +2,7 @@
 // Shown in the overlay and History.
 
 import { invoke } from "@tauri-apps/api/core";
-import { el, itemCard, keyWordText, kindCell, titleCase, type Modifier, type ShownItem } from "./item";
+import { el, itemCard, keyWordText, kindCell, type Modifier, type ShownItem, titleCase } from "./item";
 import type { Report } from "./report";
 
 // Mirrors the Rust types in src-tauri/core/src/trade.rs, listing.rs and src-tauri/src/prices.rs.
@@ -111,7 +111,13 @@ const floating: Details = () => {
     card.style.left = `${Math.max(4, Math.min(place.left, innerWidth - card.offsetWidth - 4))}px`;
   };
 };
-const inWindow: Place = { resized() {}, allowTyping() {}, startTyping: async () => {}, stopTyping() {}, details: floating };
+const inWindow: Place = {
+  resized() {},
+  allowTyping() {},
+  startTyping: async () => {},
+  stopTyping() {},
+  details: floating,
+};
 
 function detailsCard(listing: Listing) {
   const card = itemCard(listing.item);

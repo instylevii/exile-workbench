@@ -10,14 +10,14 @@
       <div id="titlebar">
         <img id="app-icon" src="/src-tauri/icons/32x32.png?no-inline" alt="" />
         <span id="app-name">Exile Workbench</span>
-        <button class="caption icon" data-press="minimize" title="Minimize" aria-label="Minimize">&#xE921;</button>
-        <button class="caption icon" data-press="maximize" title="Maximize" aria-label="Maximize">&#xE922;</button>
-        <button class="caption icon" data-press="close" title="Close" aria-label="Close">&#xE8BB;</button>
+        <button type="button" class="caption icon" data-press="minimize" title="Minimize" aria-label="Minimize">&#xE921;</button>
+        <button type="button" class="caption icon" data-press="maximize" title="Maximize" aria-label="Maximize">&#xE922;</button>
+        <button type="button" class="caption icon" data-press="close" title="Close" aria-label="Close">&#xE8BB;</button>
       </div>
       <nav>
-        <button data-tab="history">History</button>
-        <button data-tab="gear">Gear</button>
-        <button data-tab="settings">Settings</button>
+        <button type="button" data-tab="history">History</button>
+        <button type="button" data-tab="gear">Gear</button>
+        <button type="button" data-tab="settings">Settings</button>
       </nav>
       <p id="message" role="status" hidden></p>
     </header>
@@ -33,13 +33,13 @@
             <h2>Your Build</h2>
             <div class="row">
               <span>Current Build <small id="build"></small></span>
-              <button id="stop-build">Remove Build</button>
+              <button type="button" id="stop-build">Remove Build</button>
             </div>
             <form id="import">
               <label for="code">Import Code</label>
               <div class="field">
                 <input id="code" type="text" aria-describedby="code-status" placeholder="Path of Building 2 code, pobb.in or poe.ninja link" autocomplete="off" spellcheck="false" />
-                <button disabled>Import</button>
+                <button type="submit" disabled>Import</button>
               </div>
               <p id="code-status" role="status" hidden></p>
               <p id="import-message" role="status" hidden></p>
@@ -50,7 +50,7 @@
             <div class="row">
               <span id="mode-name">Show Results In</span>
               <select id="mode" aria-labelledby="mode-name">
-                <button><selectedcontent></selectedcontent></button>
+                <button type="button"><selectedcontent></selectedcontent></button>
                 <option value="popup">Overlay</option>
                 <option value="both">Overlay and App</option>
                 <option value="window">App</option>
@@ -71,14 +71,14 @@
             <div class="row">
               <span id="league-name">League</span>
               <select id="league" aria-labelledby="league-name">
-                <button><selectedcontent></selectedcontent></button>
+                <button type="button"><selectedcontent></selectedcontent></button>
                 <option value="">Choose a League</option>
               </select>
             </div>
             <div class="row">
               <span id="lowest-roll-name">Lowest Roll</span>
               <select id="lowest-roll" aria-labelledby="lowest-roll-name">
-                <button><selectedcontent></selectedcontent></button>
+                <button type="button"><selectedcontent></selectedcontent></button>
                 <option value="tier">Same Tier (Default)</option>
                 <option value="0">Same or Better</option>
                 <option value="5">5% Lower</option>
@@ -99,7 +99,7 @@
             <div class="row">
               <span id="theme-name">Theme</span>
               <select id="theme" aria-labelledby="theme-name">
-                <button><selectedcontent></selectedcontent></button>
+                <button type="button"><selectedcontent></selectedcontent></button>
                 <option value="system">System Setting</option>
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>
@@ -108,7 +108,7 @@
             <div class="row">
               <span id="text-size-name">Text Size</span>
               <select id="text-size" aria-labelledby="text-size-name">
-                <button><selectedcontent></selectedcontent></button>
+                <button type="button"><selectedcontent></selectedcontent></button>
                 <option value="small">Small</option>
                 <option value="medium">Medium (Default)</option>
                 <option value="large">Large</option>
@@ -123,8 +123,8 @@
                 <small id="no-folder" class="bad" hidden>Data folder not found.</small>
               </span>
               <div class="buttons">
-                <button id="choose-folder">Choose Folder…</button>
-                <button id="own-folder">Use Default</button>
+                <button type="button" id="choose-folder">Choose Folder…</button>
+                <button type="button" id="own-folder">Use Default</button>
               </div>
             </div>
           </div>
@@ -140,12 +140,13 @@
             </label>
             <div class="row" id="update">
               <span>Version <small id="update-status" role="status"></small></span>
-              <button id="check-now">Check for Updates</button>
-              <button id="install-update" hidden>Install and Restart</button>
+              <button type="button" id="check-now">Check for Updates</button>
+              <button type="button" id="install-update" hidden>Install and Restart</button>
             </div>
           </div>
         </div>
-        <button id="show-licenses" aria-expanded="false" aria-controls="licenses">Open Source Licences</button>
+        <button type="button" id="show-licenses" aria-expanded="false" aria-controls="licenses">Open Source Licences</button>
+        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: lets the keyboard scroll it -->
         <pre id="licenses" tabindex="0" hidden></pre>
       </section>
     </main>

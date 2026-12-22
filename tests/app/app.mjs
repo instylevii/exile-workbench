@@ -1,10 +1,11 @@
 // Runs the real app for a test, with its own settings and stand-ins for every website.
-import { test as base, chromium } from "@playwright/test";
+
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { test as base, chromium } from "@playwright/test";
 import { startSites } from "./sites.mjs";
 
 export { expect } from "@playwright/test";
@@ -108,7 +109,9 @@ export const test = base.extend({
     try {
       const { browser, main, overlay } = await connect(port).catch((error) => {
         const state = running.exitCode === null ? "is still running" : `exited with code ${running.exitCode}`;
-        throw new Error(`The app ${state}, but its windows can't be reached. ${webViews()}\n${output}\n${error.message}`);
+        throw new Error(
+          `The app ${state}, but its windows can't be reached. ${webViews()}\n${output}\n${error.message}`,
+        );
       });
       const errors = [];
       for (const page of [main, overlay]) page.on("pageerror", (error) => errors.push(error));
