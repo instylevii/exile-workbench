@@ -361,8 +361,7 @@ small {
 .row select,
 .row input[type="text"] {
   flex: none;
-  width: 16rem;
-  max-width: 60%;
+  width: 12rem;
 }
 .row input[type="checkbox"] {
   flex: none;
