@@ -8,8 +8,14 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && node scripts/licenses.mjs",
+    "build:test": "tauri build --debug --no-bundle --config src-tauri/tauri.test.conf.json",
     "tauri": "tauri",
-    "test": "cargo test --manifest-path src-tauri/core/Cargo.toml"
+    "check": "npm run build && cargo fmt --all --check --manifest-path src-tauri/Cargo.toml && cargo clippy --locked --workspace --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings",
+    "test": "cargo test --manifest-path src-tauri/core/Cargo.toml",
+    "test:rust": "cargo test --locked --workspace --manifest-path src-tauri/Cargo.toml",
+    "test:app": "npm run build:test && playwright test --project=offline",
+    "test:all": "npm run check && npm run test:rust && npm run test:app",
+    "test:live": "npm run build:test && playwright test --project=live"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -17,6 +23,7 @@
     "@tauri-apps/plugin-dialog": "^2.9.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tauri-apps/cli": "^2.13.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.4"

@@ -2,7 +2,7 @@ name: Test
 
 on:
   push:
-    branches: [main]
+    branches: [main, next-release]
   pull_request:
 
 permissions:
@@ -26,16 +26,17 @@ jobs:
       - run: npm run build
       - run: npm test
 
-  # The app itself only compiles on Windows.
+  # The app itself only compiles on Windows. Its tests use stand-ins for every website.
   app:
     runs-on: windows-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
           cache: npm
-      - run: cargo fmt --all --check --manifest-path src-tauri/Cargo.toml
       - run: npm ci
-      - run: npm run build
-      - run: cargo clippy --locked --workspace --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+      - run: npm run check
+      - run: npm run test:rust
+      - run: npm run test:app

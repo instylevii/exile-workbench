@@ -1,0 +1,67 @@
+import { copy, expect, test } from "./app.mjs";
+import { currency, ring } from "./items.mjs";
+
+test.use({ settings: { league: "Test League", account: "Me#1234" } });
+
+test("copying an item shows its price", async ({ app: { overlay }, sites }) => {
+  copy(ring);
+  const prices = overlay.locator(".prices");
+  await expect(prices.locator(".estimate")).toContainText("Exalted");
+  await expect(prices).toContainText("1 outlier excluded");
+  await expect(prices.locator(".listing").first()).toContainText("Outlier");
+  await expect(prices.locator(".listing", { hasText: "You" })).toHaveCount(1);
+  expect(sites.searches()).toBe(1);
+
+  // The same item again soon doesn't search again.
+  copy("");
+  copy(ring);
+  await expect(prices.locator(".estimate")).toBeVisible();
+  expect(sites.searches()).toBe(1);
+});
+
+test("a listing shows its item like every other view", async ({ app: { overlay } }) => {
+  copy(ring);
+  await overlay.locator(".listing").nth(2).dispatchEvent("mouseenter");
+  const details = overlay.locator(".details.shown");
+  for (const text of ["Listed Loop", "Sockets", "85-99", "T2", "Corrupted"]) await expect(details).toContainText(text);
+  const width = async (locator) => (await locator.boundingBox()).width;
+  expect(await width(details)).toBe(await width(overlay.locator(".report")));
+});
+
+test("the search limit is reported", async ({ app: { overlay }, sites }) => {
+  sites.answers.busy = true;
+  copy(ring);
+  await expect(overlay.locator(".prices")).toContainText("Search limit reached. Try again in 3");
+  expect(sites.searches()).toBe(1);
+});
+
+test("currency shows its going price without a search", async ({ app: { overlay }, sites }) => {
+  copy(currency);
+  const prices = overlay.locator(".prices");
+  await expect(prices).toContainText("20 Exalted");
+  await expect(prices).toContainText("Your stack of 10: 200 Exalted");
+  expect(sites.searches()).toBe(0);
+});
+
+test.describe("with comparisons off", () => {
+  test.use({ settings: { league: "Test League", compare: false } });
+
+  test("the price card has the item's name and colour", async ({ app: { overlay } }) => {
+    copy(ring);
+    const card = overlay.locator("#report > .card");
+    await expect(card).toHaveClass(/item rare/);
+    await expect(card.locator(".title")).toContainText("Test Loop");
+  });
+});
+
+test.describe("with price checks off", () => {
+  test.use({ settings: { league: "Test League", priceCheck: false } });
+
+  test("nothing goes online", async ({ app: { main, overlay, tab }, sites }) => {
+    copy(ring);
+    await expect(overlay.locator(".card")).toContainText("Test Loop");
+    await tab("settings");
+    await main.waitForTimeout(1000);
+    expect(sites.requests).toEqual([]);
+  });
+});

@@ -20,6 +20,7 @@ These rules are for every AI assistant. Change them here, not in tool-specific f
 | `src-tauri/src/data.rs` | The only code that touches the data folder |
 | `src-tauri/src/import.rs` | Importing from import codes, and pobb.in and poe.ninja links |
 | `src-tauri/src/windows.rs` | Showing windows without taking focus from the game |
+| `tests/app/` | Tests that run the real app |
 | `src/` | Interface: `main.ts` (window), `popup.ts` (overlay), `menu.ts` (tray menu), `report.ts`, `prices.ts` and `item.ts` (shared) |
 
 ## Data folder contract
@@ -65,15 +66,20 @@ The README and other public docs use the same tone. Keep the README a general ov
 - The app only goes online for updates (`updates.rs`), for prices once a league is chosen (`prices.rs`, which also lists the leagues when Settings opens with Price Check on, and `ninja.rs`, which gets each list it needs from poe.ninja's [public API](https://poe.ninja/docs/api) at most once an hour, only during a price check), and for a pobb.in or poe.ninja link the user just pasted (`import.rs`). Check a site's terms before adding it: Maxroll's don't allow automated downloads without permission. Never install an update without a click, and never fetch builds in the background.
 - Credit code or data taken from other projects in `THIRD-PARTY.md`.
 - This repo is public: no real names, emails, PC paths, keys or personal builds in code, tests or commits.
-- Keep dependencies few, and ask before adding one.
+- Keep dependencies few, and ask before adding one. Playwright is only for tests and isn't shipped.
 
 ## Commands
 
-- `npm test`: rules tests
+- `npm run check`: builds the interface, and checks formatting and code
+- `npm test`: rules tests, which also run on Linux
+- `npm run test:rust`: all Rust tests
+- `npm run test:app`: builds the app and tests it, offline
+- `npm run test:all`: all of the above
+- `npm run test:live`: one search on the real trade site
 - `npm run tauri dev`: run the app with live reload
 - `npm run tauri build`: build the installer into `src-tauri/target/release/bundle/nsis/`
 
-To test without touching real settings, set `EXILE_WORKBENCH_CONFIG` to a scratch folder. Set `EXILE_WORKBENCH_ANY_WINDOW=1` to accept copies from any window, not just the game.
+To try it without touching real settings, set `EXILE_WORKBENCH_CONFIG` to a scratch folder. Set `EXILE_WORKBENCH_ANY_WINDOW=1` to accept copies from any window, not just the game. In debug builds, `EXILE_WORKBENCH_SITES` sends every website request except updates to another server.
 
 ## Commits
 
@@ -85,11 +91,13 @@ Run only what the change needs. Everything runs before a release.
 
 | Change | Run |
 |---|---|
-| Wording, docs | `npm run build`, or `cargo check` if the text is in Rust. No tests |
-| Layout, styles | The same, and a look at the screen with Price Check off |
-| Rules, saved data, windows | The Rust tests that cover it: `cargo test --workspace` in `src-tauri` runs all of them, offline |
-| Price searches | Those, then a live search only if nothing offline can show that it works |
-| A release | All of the above, with a few live searches |
+| Wording, docs | `npm run check` |
+| Layout, styles | The same, and a look at the screen |
+| Rules, saved data | `npm run check` and `npm run test:rust` |
+| Windows, settings, item views, price checks | `npm run check` and `npm run test:app` |
+| A release | `npm run test:all`, then `npm run test:live` once |
+
+`test:app` runs the real app with [Playwright](https://playwright.dev), against stand-ins for the trade site, poe.ninja and pobb.in (`tests/app/sites.mjs`). It never reaches the real ones, but it uses the clipboard and briefly shows the overlay. GitHub runs everything except `test:live` on each push to `main` and `next-release`, and again before a release is built.
 
 Live searches count against the maintainer's own trade site limit. Say so before running any outside a release, use as few as possible, and never repeat them just to be sure.
 
@@ -99,7 +107,7 @@ Update Path of Building 2, run `node scripts/weapons.mjs "<PoB2 folder>"` and `n
 
 ## Releasing
 
-Run every test first, including the live ones (see "Which tests to run").
+Run `npm run test:all` and `npm run test:live` first.
 
 Set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, add it to `CHANGELOG.md`, commit, then push a matching tag such as `v0.2.0`. GitHub builds the installer, signs it and publishes `latest.json`, which installed copies read.
 

@@ -11,15 +11,12 @@ Include the item text where possible. Copy the item in game with `Ctrl+C` and pa
 1. For anything beyond a small fix, open an issue first to agree on the approach.
 2. Set up the project using the steps in the [README](README.md#development).
 3. Read [AGENTS.md](AGENTS.md). Its layout notes and rules apply to people as well as AI assistants.
-4. Add a test for any change to item rules.
+4. Add a test for any change to item rules or how the app behaves.
 5. Add a line to [CHANGELOG.md](CHANGELOG.md) if users would notice the change.
 6. Before opening a pull request, run:
 
    ```
-   npm run build
-   npm test
-   cargo fmt --all --manifest-path src-tauri/Cargo.toml
-   cargo clippy --workspace --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings
+   npm run test:all
    ```
 
 ## What will not be accepted
