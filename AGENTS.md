@@ -27,7 +27,7 @@ Anything the next assistant needs to know belongs in this repo, not only in one 
 | `src-tauri/core/data/mods.tsv`, `bases.tsv`, `trade.tsv` | Modifier tiers, item types and trade site modifiers, made by `scripts/mods.mjs`                                             |
 | `src-tauri/src/data.rs`                                  | The only code that touches the data folder                                                                                  |
 | `src-tauri/src/import.rs`                                | Importing from import codes, and pobb.in and poe.ninja links                                                                |
-| `src-tauri/src/updates.rs` | Checking for and installing updates |
+| `src-tauri/src/updates.rs`                               | Checking for and installing updates                                                                                         |
 | `src-tauri/src/windows.rs`                               | Showing windows without taking focus from the game                                                                          |
 | `tests/app/`                                             | Tests that run the real app                                                                                                 |
 | `src/`                                                   | Interface: `main.ts` (window), `popup.ts` (overlay), `menu.ts` (tray menu), `report.ts`, `prices.ts` and `item.ts` (shared) |
