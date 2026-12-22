@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Price checks in the overlay. Choose your league in **Settings**, then copy an item: an estimated price and the cheapest similar listings on the trade site show next to the comparison.
 - Searches start with the modifiers buyers usually want, each at the lowest roll of its tier. Switch modifiers on or off, and type any minimum or maximum. **Lowest Roll** in **Settings** changes where minimums start.
