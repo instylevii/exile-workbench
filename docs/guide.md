@@ -55,7 +55,7 @@ Select a league in **Settings** → **Price Checks**. Copying an item then also 
 | -------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Unique                                       | Name and type                                                                       |
 | Magic or rare                                | Item type, rarity and commonly sought modifiers, each at the same tier or better    |
-| Normal                                       | Item type, rarity, item level and sockets                                           |
+| Normal                                       | Item type, rarity, item level, sockets and implicit modifiers                       |
 | Currency, runes, essences, omens and similar | No search. Shows the current price from [poe.ninja](https://poe.ninja/poe2/economy) |
 
 Unique items also show a poe.ninja price, which does not account for rolls.
@@ -66,7 +66,8 @@ Unique items also show a poe.ninja price, which does not account for rolls.
 - **Values:** select a box, enter a number and press `Enter`. An empty box accepts any value. The overlay receives keyboard input until you finish.
 - **Base:** include it when the item type itself is valuable. Included by default for normal items.
 - **Rarity:** included by default, to find only items of the same rarity. Exclude it to find any rarity except unique.
-- **Corrupted items:** compared only with other corrupted items.
+- **Listings:** select it to change between instant buyout, in-person and both, then select **Search**. This applies to the current search only. The default is in **Settings**.
+- **Corrupted, mirrored, sanctified and fractured items:** excluded, unless the copied item is one. Corrupted, mirrored and sanctified items are compared only with others of the same kind.
 - **Lowest Roll:** sets the default minimum values, in **Settings**.
 
 Elemental resistances are combined into one total. Armour, evasion, energy shield and DPS are compared at 20% quality, as on the trade site, unless the item is corrupted.

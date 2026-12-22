@@ -226,12 +226,38 @@ pub struct Filter {
     ids: Vec<&'static str>,
 }
 
+/// How sellers trade, named as the player's setting saves it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Listings {
+    /// Bought on the site, without the seller.
+    #[default]
+    Instant,
+    InPerson,
+    Both,
+}
+
+impl Listings {
+    /// The site's name for it. Sellers met in person have to be online in the league.
+    fn status(self) -> &'static str {
+        match self {
+            Self::Instant => "securable",
+            Self::InPerson => "onlineleague",
+            Self::Both => "available",
+        }
+    }
+}
+
 /// A search for items like one the player copied.
 #[derive(Debug, Clone, Serialize)]
 pub struct Search {
     pub filters: Vec<Filter>,
     /// How many of the counted filters an item needs. All of them would find almost nothing.
     pub need: usize,
+    pub listings: Listings,
+    /// What was done to other items but not to this one, by the site's names. Those are left out.
+    #[serde(skip)]
+    without: Vec<&'static str>,
     #[serde(skip)]
     name: Option<String>,
     #[serde(skip)]
@@ -248,6 +274,7 @@ pub struct Choice {
     /// Whether it is on, its minimum and its maximum.
     pub filters: Vec<(bool, Option<f64>, Option<f64>)>,
     pub need: usize,
+    pub listings: Listings,
 }
 
 fn filter(text: &str, value: Option<f64>, ids: Vec<&'static str>) -> Filter {
@@ -408,6 +435,20 @@ fn totals(item: &Item) -> impl Iterator<Item = Filter> + '_ {
     })
 }
 
+/// See `Search::without`.
+fn missing(item: &Item) -> Vec<&'static str> {
+    let marked = |mark| item.extras.marks.contains(&mark);
+    [
+        ("corrupted", corrupted(item)),
+        ("mirrored", marked("Mirrored")),
+        ("sanctified", marked("Sanctified")),
+        ("fractured_item", item.mods.iter().any(|m| m.fractured)),
+    ]
+    .into_iter()
+    .filter_map(|(id, has)| (!has).then_some(id))
+    .collect()
+}
+
 fn corrupted(item: &Item) -> bool {
     item.extras.marks.iter().any(|m| m.ends_with("Corrupted"))
 }
@@ -489,8 +530,8 @@ impl Search {
         if category.is_none() && base.is_none() {
             return None;
         }
-        if unique || item.rarity == Rarity::Normal {
-            // It is priced by its name, or by its type.
+        if unique {
+            // It is priced by its name.
             filters.iter_mut().for_each(|f| f.on = false);
         } else if !filters.iter().any(|f| f.on) {
             filters.iter_mut().for_each(|f| f.on = true);
@@ -504,6 +545,8 @@ impl Search {
             filters,
             // Up to three are few enough to want them all.
             need: on - on / 4,
+            listings: Listings::default(),
+            without: missing(item),
             name: name.filter(|_| unique).map(str::to_string),
             base: base.map(str::to_string),
             category,
@@ -518,12 +561,14 @@ impl Search {
 
     /// Sets every minimum by the player's setting: "tier" for the lowest roll of the same tier,
     /// "any", or how many percent lower than the item's own roll. Leaves maximums open.
+    /// Implicits have no tiers, so "tier" is their own roll.
     pub fn accept(&mut self, lowest: &str) {
         for filter in self.filters.iter_mut().filter(|f| !f.option) {
             let close = |percent| filter.value.map(|value| lower(value, percent));
             filter.min = match (lowest, lowest.parse()) {
                 ("any", _) => None,
                 (_, Ok(percent)) => close(percent),
+                _ if filter.kind == Kind::Implicit => filter.value,
                 _ => filter.tier.map(|(min, _)| min).or(close(CLOSE)),
             };
         }
@@ -537,6 +582,7 @@ impl Search {
             filter.max = filter.value.and(*max);
         }
         self.need = choice.need;
+        self.listings = choice.listings;
     }
 
     /// The search as the site writes it.
@@ -547,11 +593,15 @@ impl Search {
             kind["category"] = json!({ "option": category });
         }
         let mut query = json!({
-            "status": { "option": "available" },
+            "status": { "option": self.listings.status() },
             "filters": { "type_filters": { "filters": kind } },
         });
         if let Some(name) = &self.name {
             query["name"] = json!(name);
+        }
+
+        for id in &self.without {
+            query["filters"]["misc_filters"]["filters"][*id] = json!({ "option": "false" });
         }
 
         let mut stats = vec![];
@@ -719,12 +769,17 @@ mod tests {
 
     #[test]
     fn normal_items_are_not_compared_with_magic_ones() {
-        let mut belt = Search::of("Item Class: Belts\nRarity: Normal\nHeavy Belt\n--------\nItem Level: 80\n--------\n25% increased Stun Threshold (implicit)").unwrap();
+        let mut belt = Search::of("Item Class: Belts\nRarity: Normal\nHeavy Belt\n--------\nItem Level: 80\n--------\n25% increased Stun Threshold (implicit)\nHas 2 Charm Slot (implicit)").unwrap();
         belt.accept("tier");
         let q = belt.query();
         assert_eq!(rarity(&q), "normal");
         assert_eq!(q["type"], "Heavy Belt");
-        assert_eq!(q["stats"][0]["filters"], json!([]), "any implicit roll");
+        let implicits = json!([
+            { "id": "implicit.stat_680068163", "value": { "min": 25.0 } },
+            { "id": "implicit.stat_1416292992", "value": { "min": 2.0 } },
+        ]);
+        assert_eq!(q["stats"][0]["filters"], implicits);
+        assert_eq!(q["stats"][0]["value"]["min"], 2);
         // Both can be switched off.
         for filter in &mut belt.filters {
             filter.on &= !filter.text.starts_with("Rarity: ") && !filter.text.starts_with("Base: ");
@@ -766,8 +821,11 @@ mod tests {
                 (true, None, None),
             ],
             need: 4, // more than are on
+            listings: Listings::Both,
         };
+        assert_eq!(ring.query()["status"]["option"], "securable");
         ring.choose(&choice);
+        assert_eq!(ring.query()["status"]["option"], "available");
         let group = &ring.query()["stats"][0];
         assert_eq!(group["value"]["min"], 2);
         assert_eq!(group["filters"].as_array().unwrap().len(), 2);
@@ -840,7 +898,11 @@ mod tests {
         let option = clean.filters.iter().find(|f| f.text == "Corrupted");
         assert!(option.is_none(), "only shown on corrupted items");
         assert!(clean.filters.iter().all(|f| !f.text.starts_with("Quality")));
-        assert!(clean.query()["filters"].get("misc_filters").is_none());
+        let query = clean.query();
+        let others = &query["filters"]["misc_filters"]["filters"];
+        for mark in ["corrupted", "mirrored", "sanctified", "fractured_item"] {
+            assert_eq!(others[mark]["option"], "false", "{mark}");
+        }
     }
 
     #[test]

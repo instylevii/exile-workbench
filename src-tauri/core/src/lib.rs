@@ -20,4 +20,4 @@ pub use item::{parse_item, Item, Kind as ModifierKind, Modifier, Rarity, SLOTS};
 pub use listing::{listed_item, Listed};
 pub use market::Market;
 pub use pob::{parse_build, Build};
-pub use trade::{encode, Choice, Filter, Search};
+pub use trade::{encode, Choice, Filter, Listings, Search};

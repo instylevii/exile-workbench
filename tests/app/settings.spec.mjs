@@ -8,10 +8,11 @@ test("settings are saved", async ({ app: { main, tab, saved } }) => {
   await tab("settings");
   await main.getByLabel("Theme").selectOption("light");
   await expect(main.locator("html")).toHaveAttribute("data-theme", "light");
+  await main.getByLabel("Listings", { exact: true }).selectOption("inPerson");
   await main.getByLabel("Item Comparison").uncheck();
   await main.getByLabel("Price Check", { exact: true }).uncheck();
   await expect(main.locator("#nothing-on")).toBeVisible();
-  await expect.poll(saved).toMatchObject({ theme: "light", compare: false, priceCheck: false });
+  await expect.poll(saved).toMatchObject({ theme: "light", listings: "inPerson", compare: false, priceCheck: false });
 });
 
 test("the data folder button lines up with its name", async ({ app: { main, tab } }) => {

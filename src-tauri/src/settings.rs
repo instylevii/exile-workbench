@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use workbench_core::Listings;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -62,6 +63,8 @@ pub struct Settings {
     pub theme: Theme,
     /// The league to check prices in, as the trade site writes it. Empty until one is chosen.
     pub league: String,
+    /// The listings a price check starts with.
+    pub listings: Listings,
     /// The lowest rolls a price check starts with: "tier", "any" or a percentage. See
     /// `Search::accept`.
     pub lowest_roll: String,
@@ -83,6 +86,7 @@ impl Default for Settings {
             text_size: TextSize::Medium,
             theme: Theme::System,
             league: String::new(),
+            listings: Listings::default(),
             lowest_roll: "tier".into(),
             account: String::new(),
             check_updates: true,

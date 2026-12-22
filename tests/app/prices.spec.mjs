@@ -41,6 +41,28 @@ test("a normal item is only compared with normal ones", async ({ app: { overlay 
   expect(sites.queries[0].type).toBe("Heavy Belt");
 });
 
+test("the listings can be changed for one search", async ({ app: { overlay, saved }, sites }) => {
+  copy(ring);
+  await expect(overlay.locator(".estimate")).toBeVisible();
+  const listings = overlay.getByRole("button", { name: "Listings: " });
+  await expect(listings).toHaveText("Instant Buyout");
+  await listings.click();
+  await expect(listings).toHaveText("In Person");
+  await overlay.getByRole("button", { name: "Search", exact: true }).click();
+  await expect.poll(() => sites.queries.map((query) => query.status.option)).toEqual(["securable", "onlineleague"]);
+  expect((await saved()).listings ?? "instant").toBe("instant");
+});
+
+test.describe("with other listings chosen in Settings", () => {
+  test.use({ settings: { league: "Test League", listings: "both" } });
+
+  test("searches start with those", async ({ app: { overlay }, sites }) => {
+    copy(ring);
+    await expect(overlay.getByRole("button", { name: "Listings: " })).toHaveText("Instant Buyout and In Person");
+    await expect.poll(() => sites.queries.map((query) => query.status.option)).toEqual(["available"]);
+  });
+});
+
 test("the search limit is reported", async ({ app: { overlay }, sites }) => {
   sites.answers.busy = true;
   copy(ring);

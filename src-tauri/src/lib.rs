@@ -219,6 +219,7 @@ fn on_copied(app: &AppHandle, text: &str) {
     };
     if let Some(search) = &mut report.search {
         search.accept(&settings.lowest_roll);
+        search.listings = settings.listings;
     }
     *state.cursor.lock().unwrap() = windows::cursor();
     // The main window always gets it for the history. The popup answers with place_popup.

@@ -361,7 +361,8 @@ small {
 .row select,
 .row input[type="text"] {
   flex: none;
-  width: 12rem;
+  width: 16rem;
+  max-width: 60%;
 }
 .row input[type="checkbox"] {
   flex: none;
@@ -740,6 +741,10 @@ h2 {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.options button {
+  padding: 0 8px;
+  line-height: 1.5;
 }
 /* The lowest and highest to accept. */
 .limits {

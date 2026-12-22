@@ -24,10 +24,13 @@ interface Filter {
   /** About the item itself, such as its item level. */
   option: boolean;
 }
+/** How sellers trade. */
+export type Listings = "instant" | "inPerson" | "both";
 export interface Search {
   filters: Filter[];
   /** How many of the counted filters an item needs. */
   need: number;
+  listings: Listings;
 }
 export interface Market {
   unique: boolean;
@@ -80,6 +83,11 @@ const SETTLE = 300;
 /** The trade site stops counting here. */
 const MOST_COUNTED = 10_000;
 const SHOWN = 10;
+const LISTINGS: [Listings, string][] = [
+  ["instant", "Instant Buyout"],
+  ["inPerson", "In Person"],
+  ["both", "Instant Buyout and In Person"],
+];
 
 function age(date: string) {
   const minutes = Math.max(0, (Date.now() - Date.parse(date)) / 60_000);
@@ -359,8 +367,29 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     return [label, limits, tierCell(filter)];
   }
 
+  /** Which listings to look at, for this search only. A click changes to the next. */
+  function listingsOption() {
+    const option = el("div", "", "Listings:");
+    const button = el("button", "") as HTMLButtonElement;
+    button.type = "button";
+    const at = () => LISTINGS.findIndex(([id]) => id === search.listings);
+    const show = () => {
+      button.textContent = LISTINGS[at()][1];
+      button.setAttribute("aria-label", `Listings: ${button.textContent}`);
+    };
+    show();
+    button.addEventListener("click", () => {
+      search.listings = LISTINGS[(at() + 1) % LISTINGS.length][0];
+      show();
+      place.resized();
+    });
+    option.append(button);
+    return option;
+  }
+
   function drawFilters() {
     const options = el("div", "options");
+    options.append(listingsOption());
     for (const filter of filters.filter((filter) => filter.option)) {
       const option = el("div");
       if (filter.value !== null) option.append(el("span", "", filter.text), limit(filter, "min", true));
@@ -391,7 +420,11 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
 
   const request = () => ({
     text: report.text,
-    choice: { filters: filters.map(({ on, min, max }) => [on, min, max]), need: search.need },
+    choice: {
+      filters: filters.map(({ on, min, max }) => [on, min, max]),
+      need: search.need,
+      listings: search.listings,
+    },
   });
   function show(...nodes: HTMLElement[]) {
     results.replaceChildren(...nodes);

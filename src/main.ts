@@ -3,7 +3,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
 import { el, itemCard, type ShownItem, slotLabel, titleCase } from "./item";
-import { hasPrice, pricePanel } from "./prices";
+import { hasPrice, type Listings, pricePanel } from "./prices";
 import { plainCard, type Report, reportCard } from "./report";
 
 interface Settings {
@@ -15,6 +15,7 @@ interface Settings {
   textSize: "small" | "medium" | "large";
   theme: "system" | "light" | "dark";
   league: string;
+  listings: Listings;
   /** "tier", "any" or a percentage. */
   lowestRoll: string;
   account: string;
@@ -59,6 +60,7 @@ const mode = $<HTMLSelectElement>("#mode");
 const compare = $<HTMLInputElement>("#compare");
 const prices = $<HTMLInputElement>("#price-check");
 const league = $<HTMLSelectElement>("#league");
+const listings = $<HTMLSelectElement>("#listings");
 const lowestRoll = $<HTMLSelectElement>("#lowest-roll");
 const account = $<HTMLInputElement>("#account");
 
@@ -304,9 +306,10 @@ async function refresh() {
   compare.checked = settings.compare;
   prices.checked = settings.priceCheck;
   $("#nothing-on").hidden = settings.compare || settings.priceCheck;
-  for (const control of [league, lowestRoll, account]) control.disabled = !settings.priceCheck;
+  for (const control of [league, listings, lowestRoll, account]) control.disabled = !settings.priceCheck;
   checkUpdates.checked = settings.checkUpdates;
   showLeague();
+  listings.value = settings.listings;
   lowestRoll.value = settings.lowestRoll;
   account.value = settings.account;
   ({ version, update: available } = status);
@@ -338,6 +341,7 @@ prices.addEventListener("change", () =>
     await loadLeagues();
   }),
 );
+listings.addEventListener("change", () => attempt(() => save({ listings: listings.value as Listings })));
 lowestRoll.addEventListener("change", () => attempt(() => save({ lowestRoll: lowestRoll.value })));
 account.addEventListener("change", () => attempt(() => save({ account: account.value.trim() })));
 league.addEventListener("change", () => attempt(() => save({ league: league.value })));
