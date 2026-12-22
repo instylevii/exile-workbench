@@ -66,6 +66,7 @@
     }
   },
   "bundle": {
+    "publisher": "InstyleVII",
     "license": "MIT",
     "active": true,
     "targets": ["nsis"],

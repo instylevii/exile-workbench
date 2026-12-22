@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Windows now shows InstyleVII as the publisher in **Startup apps**, **Installed apps** and Task Manager, instead of "github".
+
 ## 0.3.0
 
 - Price checks in the overlay. Choose your league in **Settings**, then copy an item: an estimated price and the cheapest similar listings on the trade site show next to the comparison.
