@@ -81,7 +81,7 @@ The README and other public docs use the same tone. Keep the README a general ov
 - `npm run tauri dev`: run the app with live reload
 - `npm run tauri build`: build the installer into `src-tauri/target/release/bundle/nsis/`
 
-To try it without touching real settings, set `EXILE_WORKBENCH_CONFIG` to a scratch folder. Set `EXILE_WORKBENCH_ANY_WINDOW=1` to accept copies from any window, not just the game. In debug builds, `EXILE_WORKBENCH_SITES` sends every website request except updates to another server.
+To try it without touching real settings, set `EXILE_WORKBENCH_CONFIG` to a scratch folder. Set `EXILE_WORKBENCH_ANY_WINDOW=1` to accept copies from any window, not just the game. In debug builds, `EXILE_WORKBENCH_SITES` sends every website request except updates to another server, and `EXILE_WORKBENCH_TEST_PORT` lets Playwright connect.
 
 ## Commits
 

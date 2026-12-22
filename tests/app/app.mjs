@@ -98,7 +98,7 @@ export const test = base.extend({
       ...process.env,
       EXILE_WORKBENCH_CONFIG: folder,
       EXILE_WORKBENCH_ANY_WINDOW: "1",
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+      EXILE_WORKBENCH_TEST_PORT: String(port),
     };
     if (!live) env.EXILE_WORKBENCH_SITES = sites.address;
     // Starts in the tray, so it stays out of the way.

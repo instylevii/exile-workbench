@@ -569,8 +569,26 @@ fn settings_file(identifier: &str) -> PathBuf {
     folder.join("settings.json")
 }
 
+/// Lets tests reach the app's pages at EXILE_WORKBENCH_TEST_PORT. WebView2 has its own setting
+/// for this, but ignores it when run as administrator, as GitHub does.
+#[cfg(debug_assertions)]
+fn open_to_tests(config: &mut tauri::Config) {
+    if let Ok(port) = std::env::var("EXILE_WORKBENCH_TEST_PORT") {
+        // Tauri leaves out its usual arguments if there are any others.
+        let arguments = format!(
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"
+        );
+        for window in &mut config.app.windows {
+            window.additional_browser_args = Some(arguments.clone());
+        }
+    }
+}
+
 pub fn run() {
-    let context = tauri::generate_context!();
+    #[allow(unused_mut)] // only debug builds change it
+    let mut context = tauri::generate_context!();
+    #[cfg(debug_assertions)]
+    open_to_tests(context.config_mut());
     let settings_file = settings_file(&context.config().identifier);
 
     tauri::Builder::default()
