@@ -1,7 +1,15 @@
 # Agent Rules: Exile Workbench
 
 A Windows desktop toolkit for Path of Exile 2: Tauri 2, Rust, and plain TypeScript with Vite.
-These rules are for every AI assistant. Change them here, not in tool-specific files.
+These rules are for every AI assistant. Change them here, not in tool-specific files. `CLAUDE.md` only points here, and tools such as Antigravity read this file directly. Keep it under 24,000 bytes, because Antigravity cuts off the rest.
+
+## Starting out
+
+1. Set up the project as the [README](README.md#development) describes: Rust, Node.js, the Visual Studio C++ Build Tools, then `npm install`.
+2. Work on the release branch (now `next-release`), and check `git status` and `git log` first: another assistant may have left work there.
+3. The Unreleased part of `CHANGELOG.md` lists what has changed since the last release.
+
+Anything the next assistant needs to know belongs in this repo, not only in one assistant's memory. Private notes don't: the repo is public.
 
 ## Layout
 
@@ -19,6 +27,7 @@ These rules are for every AI assistant. Change them here, not in tool-specific f
 | `src-tauri/core/data/mods.tsv`, `bases.tsv`, `trade.tsv` | Modifier tiers, item types and trade site modifiers, made by `scripts/mods.mjs`                                             |
 | `src-tauri/src/data.rs`                                  | The only code that touches the data folder                                                                                  |
 | `src-tauri/src/import.rs`                                | Importing from import codes, and pobb.in and poe.ninja links                                                                |
+| `src-tauri/src/updates.rs` | Checking for and installing updates |
 | `src-tauri/src/windows.rs`                               | Showing windows without taking focus from the game                                                                          |
 | `tests/app/`                                             | Tests that run the real app                                                                                                 |
 | `src/`                                                   | Interface: `main.ts` (window), `popup.ts` (overlay), `menu.ts` (tray menu), `report.ts`, `prices.ts` and `item.ts` (shared) |
@@ -66,6 +75,8 @@ The README and other public docs use the same tone. Keep the README a general ov
 - The app only goes online for updates (`updates.rs`), for prices once a league is chosen (`prices.rs`, which also lists the leagues when Settings opens with Price Check on, and `ninja.rs`, which gets each list it needs from poe.ninja's [public API](https://poe.ninja/docs/api) at most once an hour, only during a price check), and for a pobb.in or poe.ninja link the user just pasted (`import.rs`). Check a site's terms before adding it: Maxroll's don't allow automated downloads without permission. Never install an update without a click, and never fetch builds in the background.
 - Credit code or data taken from other projects in `THIRD-PARTY.md`.
 - This repo is public: no real names, emails, PC paths, keys or personal builds in code, tests or commits.
+- Use the latest stable version of tools and libraries, and look it up rather than rely on memory. Say so first when an older one is the better choice.
+- Follow the operating system's own guidelines for everything it shows, such as the title bar, tray and startup entry. Keep Windows-only code separate, so that a macOS version stays possible.
 - Keep dependencies few, and ask before adding one. Playwright and Biome are only for development and aren't shipped.
 - `rust-toolchain.toml` and `.node-version` set the Rust and Node.js versions, here and on GitHub. Dependabot proposes new Rust versions; move Node.js to each new long-term release by hand.
 
