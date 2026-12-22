@@ -109,7 +109,8 @@ function showLeague() {
 async function loadLeagues() {
   if (league.options.length > 2) return;
   const names = await invoke<string[]>("get_leagues");
-  league.replaceChildren(new Option("Choose a League", ""), ...names.map((name) => new Option(name)));
+  league.length = 0; // removes the options, but not the button
+  league.append(new Option("Choose a League", ""), ...names.map((name) => new Option(name)));
   showLeague();
 }
 
@@ -293,10 +294,7 @@ async function refresh() {
   settings = status.settings;
   applyAppearance();
   showWatching(status.gameActive);
-  const folder = $("#folder");
-  folder.textContent = settings.dataFolder ?? "Default";
-  if (!status.dataFolderOk) folder.textContent += " (missing)";
-  folder.className = status.dataFolderOk ? "muted" : "bad";
+  $("#no-folder").hidden = status.dataFolderOk;
   $("#own-folder").hidden = !settings.dataFolder;
   const build = $("#build");
   build.textContent = describeBuild(status);

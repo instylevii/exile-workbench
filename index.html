@@ -50,6 +50,7 @@
             <div class="row">
               <span id="mode-name">Show Results In</span>
               <select id="mode" aria-labelledby="mode-name">
+                <button><selectedcontent></selectedcontent></button>
                 <option value="popup">Overlay</option>
                 <option value="both">Overlay and App</option>
                 <option value="window">App</option>
@@ -70,12 +71,14 @@
             <div class="row">
               <span id="league-name">League</span>
               <select id="league" aria-labelledby="league-name">
+                <button><selectedcontent></selectedcontent></button>
                 <option value="">Choose a League</option>
               </select>
             </div>
             <div class="row">
               <span id="lowest-roll-name">Lowest Roll</span>
               <select id="lowest-roll" aria-labelledby="lowest-roll-name">
+                <button><selectedcontent></selectedcontent></button>
                 <option value="tier">Same Tier (Default)</option>
                 <option value="0">Same or Better</option>
                 <option value="5">5% Lower</option>
@@ -96,6 +99,7 @@
             <div class="row">
               <span id="theme-name">Theme</span>
               <select id="theme" aria-labelledby="theme-name">
+                <button><selectedcontent></selectedcontent></button>
                 <option value="system">System Setting</option>
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>
@@ -104,6 +108,7 @@
             <div class="row">
               <span id="text-size-name">Text Size</span>
               <select id="text-size" aria-labelledby="text-size-name">
+                <button><selectedcontent></selectedcontent></button>
                 <option value="small">Small</option>
                 <option value="medium">Medium (Default)</option>
                 <option value="large">Large</option>
@@ -112,10 +117,10 @@
           </div>
           <div class="panel">
             <h2>Data and Integrations</h2>
-            <div class="row">
+            <div class="row tall">
               <span>Data Folder
-                <small id="folder"></small>
                 <small>Where the app keeps your gear and build data. Point an AI assistant like Claude or Gemini here for help with upgrades and build planning.</small>
+                <small id="no-folder" class="bad" hidden>Data folder not found.</small>
               </span>
               <div class="buttons">
                 <button id="choose-folder">Choose Folder…</button>

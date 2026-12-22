@@ -343,6 +343,10 @@ small {
   padding: 8px 0;
   border-bottom: 1px solid var(--line);
 }
+/* Its control lines up with its name, not with the middle of its note. */
+.row.tall {
+  align-items: baseline;
+}
 .row > span {
   flex: 1;
   min-width: 0;
@@ -406,12 +410,72 @@ input[type="text"] {
   font: inherit;
 }
 select {
-  padding: 4px 6px;
+  padding: 4px 10px;
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--button);
   color: inherit;
   font: inherit;
+}
+select {
+  appearance: base-select;
+  align-items: center;
+  gap: 8px;
+  min-height: 0;
+}
+select:hover:enabled {
+  background: var(--hover);
+}
+select:disabled {
+  opacity: 0.6;
+}
+select > button {
+  display: contents;
+}
+/* Long league names are cut short here. The list shows all of them. */
+selectedcontent {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+select::picker-icon {
+  content: "\E70D";
+  font: 0.7rem "Segoe Fluent Icons", "Segoe MDL2 Assets";
+}
+/* The list is drawn like the tray menu, with the same space on both sides of its text.
+   Keep this apart from the rule for select: the build drops it from a shared one. */
+::picker(select) {
+  appearance: base-select;
+  margin: 2px 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--flyout);
+  box-shadow: 0 6px 12px rgb(0 0 0 / 0.26);
+}
+option {
+  min-height: 0;
+  padding: 4px 12px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+option + option {
+  margin-top: 2px;
+}
+option:hover,
+option:focus {
+  outline: 0;
+  background: var(--subtle);
+}
+option:checked {
+  background: var(--subtle);
+  box-shadow: inset 3px 0 var(--head);
+}
+option::checkmark {
+  display: none;
 }
 h2 {
   margin: 18px 0 4px;

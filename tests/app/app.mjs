@@ -34,6 +34,18 @@ const freePort = () =>
     });
   });
 
+/** For when the app can't be reached: what its web view was started with. */
+const webViews = () =>
+  execFileSync(
+    "powershell",
+    [
+      "-NoProfile",
+      "-Command",
+      "$p=@(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\"); \"Web view processes: $($p.Count)\"; $p | ? CommandLine -like '*exile-workbench.test*' | select -First 1 -Expand CommandLine",
+    ],
+    { encoding: "utf8" },
+  ).trim();
+
 async function connect(port) {
   for (let tries = 0; ; tries++) {
     try {
@@ -89,10 +101,15 @@ export const test = base.extend({
     };
     if (!live) env.EXILE_WORKBENCH_SITES = sites.address;
     // Starts in the tray, so it stays out of the way.
-    const running = spawn(program, ["--minimized"], { env, stdio: "ignore" });
+    const running = spawn(program, ["--minimized"], { env, stdio: ["ignore", "ignore", "pipe"] });
+    let output = "";
+    running.stderr.on("data", (text) => (output += text));
     const closed = new Promise((resolve) => running.once("exit", resolve));
     try {
-      const { browser, main, overlay } = await connect(port);
+      const { browser, main, overlay } = await connect(port).catch((error) => {
+        const state = running.exitCode === null ? "is still running" : `exited with code ${running.exitCode}`;
+        throw new Error(`The app ${state}, but its windows can't be reached. ${webViews()}\n${output}\n${error.message}`);
+      });
       const errors = [];
       for (const page of [main, overlay]) page.on("pageerror", (error) => errors.push(error));
       const tab = (name) => main.locator(`[data-tab=${name}]`).click();

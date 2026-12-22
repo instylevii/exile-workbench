@@ -16,6 +16,7 @@
 - The title bar is taller, and it and the tray menu follow Microsoft's Windows 11 design guidance.
 - Shorter, clearer text throughout the app. The data folder is now under **Data and Integrations** in **Settings**.
 - Items look the same in the Gear tab, History, the overlay and trade listings, and always show sockets and whether they are corrupted, mirrored or sanctified.
+- Drop-down lists match the tray menu, and long league names no longer run into the edge.
 - Fixed: clicking beside a drop-down in **Settings** no longer opens it.
 - Fixed: clicking the tray icon didn't bring the window to the front, and copying an item could shrink a maximized window.
 - The Items tab is now **History**: the last 20 items you copied, wherever their results show.

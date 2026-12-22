@@ -14,6 +14,32 @@ test("settings are saved", async ({ app: { main, tab, saved } }) => {
   await expect.poll(saved).toMatchObject({ theme: "light", compare: false, priceCheck: false });
 });
 
+test("the data folder button lines up with its name", async ({ app: { main, tab } }) => {
+  await tab("settings");
+  await expect(main.locator("#no-folder")).toBeHidden();
+  await main.locator("#choose-folder").scrollIntoViewIfNeeded();
+  const middle = async (locator) => {
+    const { y, height } = await locator.boundingBox();
+    return y + height / 2;
+  };
+  const name = await main.locator(".row.tall > span").evaluate((node) => {
+    const range = document.createRange();
+    range.selectNode(node.firstChild);
+    const { y, height } = range.getBoundingClientRect();
+    return y + height / 2;
+  });
+  expect(Math.abs((await middle(main.locator("#choose-folder"))) - name)).toBeLessThan(3);
+});
+
+test.describe("with a data folder that is gone", () => {
+  test.use({ settings: { dataFolder: "Z:/not/here" } });
+
+  test("Settings says so", async ({ app: { main } }) => {
+    await expect(main.locator("#no-folder")).toBeVisible();
+    await expect(main.locator("#message")).toHaveText("Data folder not found.");
+  });
+});
+
 test("a drop-down only opens when it is clicked", async ({ app: { main, tab } }) => {
   await tab("settings");
   const list = main.getByLabel("Show Results In");
@@ -22,6 +48,30 @@ test("a drop-down only opens when it is clicked", async ({ app: { main, tab } })
   expect(await open()).toBe(false);
   await list.click();
   await expect.poll(open).toBe(true);
+});
+
+test.describe("with a long league name", () => {
+  const name = "HC Conquerors of Wraeclast and Beyond";
+  test.use({ settings: { league: name } });
+
+  test("only the list shows all of it", async ({ app: { main, tab } }) => {
+    await tab("settings");
+    const list = main.getByLabel("League");
+    const shown = list.locator("selectedcontent");
+    await expect(shown).toHaveText(name);
+    expect(await shown.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+    // The stand-in site has other leagues, and the saved one is kept.
+    await expect(list.locator("option")).toHaveText(["Choose a League", "Test League", name]);
+    await list.click();
+    const space = await list.locator("option").last().evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const [text, box] = [range.getBoundingClientRect(), node.getBoundingClientRect()];
+      return { left: text.left - box.left, right: box.right - text.right };
+    });
+    expect(space.left).toBeGreaterThan(8);
+    expect(space.right).toBeGreaterThanOrEqual(space.left - 1);
+  });
 });
 
 test("the licences open from the bottom of Settings", async ({ app: { main, tab } }) => {
