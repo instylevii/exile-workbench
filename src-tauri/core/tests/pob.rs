@@ -301,3 +301,19 @@ Used when you become Frozen
     assert_eq!(charm[1].text, "Also grants 105 Guard");
     assert!(charm[1].tier.is_some());
 }
+
+/// Every view of an item gets the same details, wherever it comes from.
+#[test]
+fn copied_and_imported_items_show_sockets_and_marks() {
+    let copied = "Item Class: Boots\nRarity: Rare\nCarrion Span\nFlexile Sabatons\n--------\nArmour: 180\n--------\nSockets: S S \n--------\nItem Level: 82\n--------\n+148 to maximum Life\n--------\nCorrupted";
+    let found = report(copied, &Default::default(), |_| None).unwrap();
+    assert_eq!(found.marks, ["Corrupted"]);
+    let sockets = ("Sockets".to_string(), "2".to_string());
+    assert_eq!(found.properties.last(), Some(&sockets));
+
+    let build = BUILD.replace("Item Level: 82", "Item Level: 82\nSockets: S S");
+    let build = parse_build(&build).unwrap();
+    let boots = build.item("boots").unwrap();
+    assert_eq!(boots.extras.marks, ["Corrupted"]);
+    assert_eq!(boots.properties.last(), Some(&sockets));
+}

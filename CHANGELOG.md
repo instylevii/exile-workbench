@@ -2,12 +2,22 @@
 
 ## Unreleased
 
-- Price checks in the overlay. Choose your league in **Settings**, then copy an item: an estimated price and the cheapest similar listings on the trade site show next to the comparison straight away.
+- Price checks in the overlay. Choose your league in **Settings**, then copy an item: an estimated price and the cheapest similar listings on the trade site show next to the comparison.
 - Searches start with the modifiers buyers usually want, each at the lowest roll of its tier. Switch modifiers on or off, and type any minimum or maximum. **Lowest Roll** in **Settings** changes where minimums start.
-- Price checks can also use the item's base, item level, quality, sockets, and whether it's corrupted.
-- Estimates leave out listings that look too cheap to be real, and count each seller once.
+- Switch **Item Comparison** and **Price Check** on or off in **Settings**. Each works without the other.
+- Price checks list the item first, then its implicits, prefixes and suffixes, with their tiers.
+- **Implicit**, **Prefix** and **Suffix** are now next to the first modifier of each kind, instead of on lines of their own, so cards are shorter.
+- Price checks can also use the item's base, item level, quality and sockets. For a corrupted item they only look at corrupted ones.
+- Estimates exclude outliers priced far below the rest, and count each seller once.
 - Point at a listing to see the whole item. Enter your **Account Name** in **Settings** to mark your own.
 - Currency, runes, essences, omens and similar items show their going price from poe.ninja, each and for your stack. Uniques show it next to the trade site's prices.
+- Prices show in Exalted, Chaos and Divine Orbs. The one most of the listings ask for comes first, even if it's another, such as Regal Orbs. Currency starts with what it is traded for the most.
+- Add, change or remove each piece in the **Gear** tab. Paste an item to add it, and undo a removal or go back to your build's item.
+- The title bar is taller, and it and the tray menu follow Microsoft's Windows 11 design guidance.
+- Shorter, clearer text throughout the app. The data folder is now under **Data and Integrations** in **Settings**.
+- Items look the same in the Gear tab, History, the overlay and trade listings, and always show sockets and whether they are corrupted, mirrored or sanctified.
+- Fixed: clicking beside a drop-down in **Settings** no longer opens it.
+- Fixed: clicking the tray icon didn't bring the window to the front, and copying an item could shrink a maximized window.
 - The Items tab is now **History**: the last 20 items you copied, wherever their results show.
 - **Price Check** in **History** does the same, and **Open in Browser** opens the search on the trade site.
 - Clicks on the overlay no longer reach PoE 2 while it shows a price check.

@@ -1,14 +1,15 @@
 import {
   el,
+  itemCard,
+  itemModifiers,
+  itemProperties,
   itemTitle,
   keyWordText,
-  modifierTable,
-  propertyRow,
   slotLabel,
   splitName,
   titleCase,
-  type Modifier,
   type Rarity,
+  type ShownItem,
 } from "./item";
 import type { Market, Search } from "./prices";
 
@@ -22,12 +23,8 @@ interface Comparison {
   /** Modifiers on the worn item only, that have no effect on the verdict. */
   lost: string[];
 }
-export interface Report {
+export interface Report extends ShownItem {
   verdict: string;
-  name: string;
-  rarity: Rarity;
-  properties: [string, string][];
-  mods: Modifier[];
   slots: string[];
   comparisons: Comparison[];
   lines: { text: string; kind: string }[];
@@ -56,32 +53,45 @@ function comparisonTable({ slot, name, rarity, verdict, changes, lost }: Compari
   }
   if (!changes.length) table.append(el("div", "wide", "No scored stats change."));
   if (lost.length && brief) {
-    const count = lost.length === 1 ? "1 modifier that isn't" : `${lost.length} modifiers that aren't`;
-    table.append(el("div", "wide muted", `Also loses ${count} scored. See History.`));
+    const count = lost.length === 1 ? "1 unscored modifier" : `${lost.length} unscored modifiers`;
+    table.append(el("div", "wide muted", `Also loses ${count}. See History.`));
   } else if (lost.length) {
     table.append(el("div", "group", "Also Loses (Not Scored)"), ...lost.map((text) => keyWordText(text, "wide")));
   }
   return table;
 }
 
+function noteRows(lines: Report["lines"]) {
+  if (!lines.length) return [];
+  const notes = el("div", "notes");
+  for (const { text, kind } of lines) {
+    const line = keyWordText(text, kind === "warn" ? "" : kind);
+    if (kind === "warn") line.prepend(el("span", "warn", "⚠ "));
+    notes.append(line);
+  }
+  return [notes];
+}
+
+/** Just the item, for when comparisons are off. */
+export function plainCard(report: Report) {
+  const card = itemCard(report);
+  // What can't be worn, such as a waystone, has its modifiers here.
+  if (!report.slots.length) card.append(...noteRows(report.lines));
+  return card;
+}
+
 /** `brief` leaves out what can wait until you look at History. */
 export function reportCard(report: Report, brief = false): HTMLElement {
-  const { verdict, name, rarity, properties, mods, comparisons, lines } = report;
+  const { verdict, name, rarity, comparisons, lines } = report;
   const card = el("article", `card report ${verdict}`);
   const title = itemTitle(name);
   title.classList.add("rarity", rarity);
   card.append(el("strong", "verdict", verdictText(verdict)), title);
-  if (properties.length) card.append(propertyRow(properties));
-  card.append(...comparisons.map((c) => comparisonTable(c, brief, comparisons.length === 1)));
-  if (lines.length) {
-    const notes = el("div", "notes");
-    for (const { text, kind } of lines) {
-      const line = keyWordText(text, kind === "warn" ? "" : kind);
-      if (kind === "warn") line.prepend(el("span", "warn", "⚠ "));
-      notes.append(line);
-    }
-    card.append(notes);
-  }
-  if (mods.length) card.append(modifierTable(mods));
+  card.append(
+    ...itemProperties(report),
+    ...comparisons.map((c) => comparisonTable(c, brief, comparisons.length === 1)),
+    ...noteRows(lines),
+    ...itemModifiers(report),
+  );
   return card;
 }

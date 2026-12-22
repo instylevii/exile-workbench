@@ -168,6 +168,35 @@ enum Place {
     Base,
 }
 
+/// The tier of a modifier that a filter covers.
+#[derive(Debug, Clone, Serialize)]
+pub struct Level {
+    /// 1 is the best.
+    pub tier: usize,
+    pub tiers: Option<usize>,
+    /// See `Modifier::part`.
+    #[serde(skip)]
+    part: Option<usize>,
+}
+
+/// The tiers of some modifiers. Lines of one modifier share theirs.
+fn levels<'a>(mods: impl IntoIterator<Item = &'a Modifier>) -> Vec<Level> {
+    let mut found = vec![];
+    for m in mods {
+        let (tiers, part) = (m.tiers, m.part);
+        add_levels(&mut found, m.tier.map(|tier| Level { tier, tiers, part }));
+    }
+    found
+}
+
+fn add_levels(found: &mut Vec<Level>, more: impl IntoIterator<Item = Level>) {
+    for level in more {
+        if level.part.is_none() || found.iter().all(|l| l.part != level.part) {
+            found.push(level);
+        }
+    }
+}
+
 /// One thing to search for, which can be switched off or made less strict.
 #[derive(Debug, Clone, Serialize)]
 pub struct Filter {
@@ -179,6 +208,10 @@ pub struct Filter {
     pub max: Option<f64>,
     /// The lowest and highest roll of the modifier's tier, if that is known.
     pub tier: Option<(f64, f64)>,
+    /// The tier of each modifier in it, if known.
+    pub levels: Vec<Level>,
+    /// The kind of modifier, to show it in the same order as the item does.
+    pub kind: Kind,
     pub on: bool,
     /// Counts towards `Search::need`. The others are always needed while they are on.
     pub counted: bool,
@@ -222,6 +255,8 @@ fn filter(text: &str, value: Option<f64>, ids: Vec<&'static str>) -> Filter {
         min: value,
         max: None,
         tier: None,
+        levels: vec![],
+        kind: Kind::Other,
         on: true,
         counted: true,
         option: false,
@@ -230,11 +265,12 @@ fn filter(text: &str, value: Option<f64>, ids: Vec<&'static str>) -> Filter {
     }
 }
 
-/// A filter for something about the item itself.
-fn option(text: &str, value: Option<f64>, on: bool, place: Place, id: &'static str) -> Filter {
+/// A filter for something about the item itself. One with a number has a minimum that starts at
+/// the item's own if it is `wanted`, or else empty. The others start on or off.
+fn option(text: &str, value: Option<f64>, wanted: bool, place: Place, id: &'static str) -> Filter {
     Filter {
-        min: value.filter(|v| *v > 0.0),
-        on,
+        min: value.filter(|_| wanted),
+        on: wanted || value.is_some(),
         counted: false,
         option: true,
         place,
@@ -268,7 +304,12 @@ fn modifiers(item: &Item) -> Vec<Filter> {
         let tier = |f: &Filter| f.tier.or(f.value.map(|v| (lower(v, CLOSE), v)));
         let tiers = tier(same).zip(tier(&new));
         let known = same.tier.is_some() || new.tier.is_some();
+        let mut levels = std::mem::take(&mut same.levels);
+        add_levels(&mut levels, new.levels);
         *same = Filter {
+            levels,
+            // With an implicit in it, it still belongs with the prefixes or suffixes.
+            kind: same.kind.max(new.kind),
             tier: tiers.filter(|_| known).map(|(a, b)| (a.0 + b.0, a.1 + b.1)),
             on: same.on || new.on,
             ..filter(&text, total, std::mem::take(&mut same.ids))
@@ -287,11 +328,13 @@ fn modifiers(item: &Item) -> Vec<Filter> {
                 continue;
             }
             if let Some(total) = elemental_resistance(&m.text) {
-                let site = "+#% total Elemental Resistance";
+                let site = "+#% Elemental Resistance";
                 let text = site.replace('#', &total.to_string());
                 let id = "pseudo.pseudo_total_elemental_resistance";
                 let new = Filter {
                     tier: tier_of(m, elemental_resistance),
+                    levels: levels([m]),
+                    kind: m.kind,
                     ..filter(&text, Some(total), vec![id])
                 };
                 add(new, site);
@@ -308,6 +351,8 @@ fn modifiers(item: &Item) -> Vec<Filter> {
             let ids = same.iter().map(|(s, _)| s.id).collect();
             let new = Filter {
                 tier: tier_of(m, |text| rolled(text, stat.text).flatten()),
+                levels: levels([m]),
+                kind: m.kind,
                 on: m.kind != Kind::Implicit
                     && WANTED.is_match(&m.text)
                     && !UNWANTED.is_match(&m.text),
@@ -316,6 +361,7 @@ fn modifiers(item: &Item) -> Vec<Filter> {
             add(new, stat.text);
         }
     }
+    found.sort_by_key(|f| f.kind);
     found
 }
 
@@ -340,7 +386,19 @@ fn totals(item: &Item) -> impl Iterator<Item = Filter> + '_ {
         };
         let total = total.floor();
         let note = if total > value { " at 20% Quality" } else { "" };
+        // The modifiers it already includes.
+        let part_of = item.mods.iter().filter(|m| {
+            !matches!(m.kind, Kind::Rune | Kind::Enchant)
+                && match id {
+                    "dps" => LOCAL_DAMAGE.is_match(&m.text),
+                    _ => {
+                        LOCAL_DEFENCE.is_match(&m.text)
+                            && m.text.to_lowercase().contains(&name.to_lowercase())
+                    }
+                }
+        });
         Some(Filter {
+            levels: levels(part_of),
             counted: false,
             place: Place::Equipment,
             ..filter(&format!("{total} {name}{note}"), Some(total), vec![id])
@@ -352,11 +410,27 @@ fn corrupted(item: &Item) -> bool {
     item.extras.marks.iter().any(|m| m.ends_with("Corrupted"))
 }
 
-/// Item level, sockets, whether it is corrupted and so on.
+/// Item level, quality, sockets, its type and what was done to it. Only what it has.
 fn options(item: &Item, base: Option<&str>, category: Option<&str>) -> Vec<Filter> {
     let extras = &item.extras;
     let normal = item.rarity == Rarity::Normal;
     let mut found = vec![];
+    if extras.level > 0.0 {
+        // Crafters pay for a high item level. On finished items it hardly matters.
+        let (text, level) = (format!("Item Level {}", extras.level), Some(extras.level));
+        found.push(option(&text, level, normal, Place::Type, "ilvl"));
+    }
+    if extras.quality > 0.0 {
+        // Anyone can add up to 20%.
+        let text = format!("Quality {}%", extras.quality);
+        let (value, on) = (Some(extras.quality), extras.quality > 20.0);
+        found.push(option(&text, value, on, Place::Type, "quality"));
+    }
+    if extras.sockets > 0 {
+        let (value, on) = (Some(extras.sockets as f64), normal);
+        let (id, text) = ("rune_sockets", format!("Sockets {}", extras.sockets));
+        found.push(option(&text, value, on, Place::Equipment, id));
+    }
     if let Some(base) = base.filter(|_| category.is_some()) {
         found.push(option(
             &format!("Base: {base}"),
@@ -366,31 +440,10 @@ fn options(item: &Item, base: Option<&str>, category: Option<&str>) -> Vec<Filte
             "",
         ));
     }
-    if extras.level > 0.0 {
-        // Crafters pay for a high item level. On finished items it hardly matters.
-        let (text, level) = (format!("Item Level {}", extras.level), Some(extras.level));
-        found.push(option(&text, level, normal, Place::Type, "ilvl"));
+    if corrupted(item) {
+        let place = Place::Misc(true);
+        found.push(option("Corrupted", None, true, place, "corrupted"));
     }
-    let improvable = item.properties.iter().any(|(name, _)| {
-        matches!(
-            name.as_str(),
-            "Armour" | "Evasion" | "Energy Shield" | "DPS"
-        )
-    });
-    if improvable || extras.quality > 0.0 {
-        // Anyone can add up to 20%.
-        let text = format!("Quality {}%", extras.quality);
-        let (value, on) = (Some(extras.quality), extras.quality > 20.0);
-        found.push(option(&text, value, on, Place::Type, "quality"));
-    }
-    if improvable || extras.sockets > 0 {
-        let (value, on) = (Some(extras.sockets as f64), normal && extras.sockets > 0);
-        let (id, text) = ("rune_sockets", format!("Sockets {}", extras.sockets));
-        found.push(option(&text, value, on, Place::Equipment, id));
-    }
-    let is = corrupted(item);
-    let text = if is { "Corrupted" } else { "Not Corrupted" };
-    found.push(option(text, None, true, Place::Misc(is), "corrupted"));
     for (mark, id) in [
         ("Twice Corrupted", "twice_corrupted"),
         ("Mirrored", "mirrored"),
@@ -399,14 +452,6 @@ fn options(item: &Item, base: Option<&str>, category: Option<&str>) -> Vec<Filte
         if extras.marks.contains(&mark) {
             found.push(option(mark, None, true, Place::Misc(true), id));
         }
-    }
-    if item.mods.iter().any(|m| m.fractured) {
-        let id = "fractured_item";
-        found.push(option("Fractured", None, false, Place::Misc(true), id));
-    }
-    if extras.desecrated {
-        let id = "desecrated";
-        found.push(option("Desecrated", None, false, Place::Misc(true), id));
     }
     found
 }
@@ -652,14 +697,16 @@ mod tests {
     fn filters_can_be_changed() {
         let mut ring = Search::of(RING).unwrap();
         let on: Vec<_> = ring.filters.iter().map(|f| f.text.as_str()).collect();
-        assert_eq!(on[0], "+55% total Elemental Resistance");
+        assert_eq!(on[0], "+80 to maximum Life");
+        assert_eq!(on[2], "+55% Elemental Resistance");
         let choice = Choice {
             filters: vec![
-                (true, Some(30.0), None),
                 (true, Some(60.0), Some(99.0)),
                 (false, None, None),
+                (true, Some(30.0), None),
                 (false, None, None),
                 (false, None, None),
+                (true, None, None),
                 (true, None, None),
             ],
             need: 4, // more than are on
@@ -669,7 +716,7 @@ mod tests {
         assert_eq!(group["value"]["min"], 2);
         assert_eq!(group["filters"].as_array().unwrap().len(), 2);
         assert_eq!(
-            group["filters"][1]["value"],
+            group["filters"][0]["value"],
             json!({ "min": 60.0, "max": 99.0 })
         );
         assert_eq!(
@@ -719,9 +766,10 @@ mod tests {
         let on = |text: &str| search.filters.iter().find(|f| f.text == text).map(|f| f.on);
         assert_eq!(on("200 Armour"), Some(true), "can't get more quality");
         assert_eq!(on("Corrupted"), Some(true));
-        assert_eq!(on("Item Level 80"), Some(false));
-        assert_eq!(on("Sockets 2"), Some(false));
-        assert_eq!(on("Desecrated"), Some(false));
+        let found = |text: &str| search.filters.iter().find(|f| f.text == text).unwrap();
+        assert_eq!(found("Item Level 80").min, None);
+        assert_eq!(found("Sockets 2").min, None);
+        assert_eq!(on("Base: Flexile Sabatons"), Some(false));
         let mut same_tier = search.clone();
         same_tier.accept("tier");
         let speed = same_tier.filters.iter().find(|f| f.text.ends_with("Speed"));
@@ -731,6 +779,51 @@ mod tests {
         assert_eq!(filters["type_filters"]["filters"]["quality"]["min"], 25.0);
         let corrupted = &filters["misc_filters"]["filters"]["corrupted"];
         assert_eq!(corrupted["option"], "true");
+
+        let clean = Search::of(RING).unwrap();
+        let option = clean.filters.iter().find(|f| f.text == "Corrupted");
+        assert!(option.is_none(), "only shown on corrupted items");
+        assert!(clean.filters.iter().all(|f| !f.text.starts_with("Quality")));
+        assert!(clean.query()["filters"].get("misc_filters").is_none());
+    }
+
+    #[test]
+    fn lists_modifiers_in_order_with_their_tiers() {
+        let line = |text: &str, kind, tier, part| Modifier {
+            text: text.into(),
+            kind,
+            tier: Some(tier),
+            part: Some(part),
+            ..Modifier::default()
+        };
+        let mut item = parse_item("Item Class: Boots\nRarity: Rare\nTest Span\nFlexile Sabatons\n--------\nArmour: 200\nEvasion Rating: 100\n--------\nItem Level: 80").unwrap();
+        let implicit = Modifier {
+            tier: None,
+            ..line("+10% to Fire Resistance", Kind::Implicit, 0, 0)
+        };
+        item.mods = vec![
+            implicit,
+            line("30% increased Armour and Evasion", Kind::Prefix, 5, 1),
+            line("+20 to maximum Life", Kind::Prefix, 5, 1),
+            line("+90 to maximum Life", Kind::Prefix, 2, 2),
+            line("+30% to Cold Resistance", Kind::Suffix, 3, 3),
+            line("+20% to Fire Resistance", Kind::Suffix, 6, 4),
+        ];
+        let search = Search::new(&item).unwrap();
+        let rows: Vec<_> = search
+            .filters
+            .iter()
+            .filter(|f| !f.option)
+            .map(|f| {
+                let tiers: Vec<_> = f.levels.iter().map(|l| l.tier).collect();
+                (f.text.as_str(), f.kind, tiers)
+            })
+            .collect();
+        assert_eq!(rows[0].2, [5], "armour comes from the first prefix");
+        assert_eq!(rows[1].2, [5], "and so does evasion");
+        assert_eq!(rows[2], ("110 to maximum Life", Kind::Prefix, vec![5, 2]));
+        let total = "+60% Elemental Resistance";
+        assert_eq!(rows[3], (total, Kind::Suffix, vec![3, 6]));
     }
 
     #[test]

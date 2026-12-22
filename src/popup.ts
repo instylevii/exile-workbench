@@ -1,28 +1,26 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { el } from "./item";
+import { el, itemTitle } from "./item";
 import { hasPrice, pricePanel } from "./prices";
-import { reportCard, type Report } from "./report";
+import { plainCard, reportCard, type Report } from "./report";
 
 const root = document.getElementById("report")!;
 const self = getCurrentWebviewWindow();
-let league = "";
+let settings = { textSize: "medium", league: "", compare: true, priceCheck: true };
 
 async function loadSettings() {
-  const { settings } = await invoke<{ settings: { textSize: string; league: string } }>("get_status");
+  ({ settings } = await invoke<{ settings: typeof settings }>("get_status"));
   document.documentElement.dataset.textSize = settings.textSize;
-  league = settings.league;
 }
 
-function popupCard(report: Report): HTMLElement {
-  const card = reportCard(report, true);
-  if (!hasPrice(report)) {
-    card.append(el("div", "muted closing", "There's no price check for this kind of item yet."));
-  } else if (!league) {
-    card.append(el("div", "muted closing", "To see prices here, choose your league in Settings."));
+/** What to say when there are no prices, and how to close the overlay. */
+function notes(report: Report) {
+  const texts = ["Press Esc or click elsewhere to close."];
+  if (settings.priceCheck && !hasPrice(report)) texts.unshift("Price check unavailable for this item.");
+  else if (settings.priceCheck && !settings.league) {
+    texts.unshift("Select a league in Settings to view prices.");
   }
-  card.append(el("div", "muted closing", "Press Esc or click elsewhere to close."));
-  return card;
+  return texts.map((text) => el("div", "muted closing", text));
 }
 
 // The window is hidden until place_popup gives it this size and a position.
@@ -32,15 +30,22 @@ void self.listen<Report>("report", async ({ payload }) => {
     const { width, height } = root.getBoundingClientRect();
     return { width, height };
   };
-  const card = popupCard(payload);
-  root.replaceChildren(card);
+  const { league, compare } = settings;
+  const priced = settings.priceCheck && hasPrice(payload) && !!league;
+  root.replaceChildren();
+  let card: HTMLElement | undefined;
+  if (compare || !priced) {
+    card = compare ? reportCard(payload, true) : plainCard(payload);
+    card.append(...notes(payload));
+    root.append(card);
+  }
   root.style.minHeight = "";
   // Nothing in a price from poe.ninja can be clicked.
-  const clickable = !!(payload.search && league);
-  if (hasPrice(payload) && league) {
-    // A listing's details cover the item's card. The window is made tall enough for the
+  const clickable = priced && !!payload.search;
+  if (priced) {
+    // A listing's details cover the item's card, or go beside the prices. The window is made tall enough for the
     // longest one first, so nothing moves while the player points at them.
-    const all = el("div", "all-details");
+    const all = el("div", card ? "all-details" : "all-details beside");
     const panel = pricePanel(payload, league, {
       resized: () => {
         if (id !== undefined) void invoke("resize_popup", { id, ...size() });
@@ -50,19 +55,30 @@ void self.listen<Report>("report", async ({ payload }) => {
       stopTyping: () => void invoke("stop_typing"),
       details: (cards) => {
         all.replaceChildren(...cards);
-        card.classList.remove("covered");
+        card?.classList.remove("covered");
         root.style.minHeight = cards.length ? `${all.offsetHeight}px` : "";
         return (shown) => {
           for (const each of cards) each.classList.toggle("shown", each === shown);
-          card.classList.toggle("covered", !!shown);
+          card?.classList.toggle("covered", !!shown);
         };
       },
     });
     panel.classList.add("card");
     panel.style.maxHeight = `${screen.availHeight}px`; // scrolls if there is even more
-    root.append(panel, all);
+    if (!card) {
+      // The prices list what else there is to know about the item.
+      panel.classList.add("item", payload.rarity);
+      panel.prepend(itemTitle(payload.name));
+      panel.append(...notes(payload));
+    }
+    root.append(panel);
+    if (payload.search) root.append(all);
   }
-  id = await invoke<number>("place_popup", { ...size(), clickable });
+  root.classList.remove("flipped");
+  // Whether it is to the left of the pointer. Prices then go on the near side.
+  const [placed, flipped] = await invoke<[number, boolean]>("place_popup", { ...size(), clickable });
+  id = placed;
+  root.classList.toggle("flipped", flipped);
 });
 // The empty part under a shorter card counts as somewhere else.
 document.addEventListener("pointerdown", ({ target }) => {

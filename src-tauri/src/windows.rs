@@ -14,21 +14,43 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, PeekMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, MSG, PM_REMOVE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE,
-    SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WM_HOTKEY, WS_EX_NOACTIVATE,
+    GetWindowThreadProcessId, IsIconic, PeekMessageW, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, MSG, PM_REMOVE, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNA, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WM_HOTKEY,
+    WS_EX_NOACTIVATE,
 };
 
 const CURSOR_GAP: f64 = 24.0;
 const CLOSE_HOTKEY: i32 = 1;
 
-fn handle(window: &WebviewWindow) -> Option<HWND> {
+pub fn handle(window: &WebviewWindow) -> Option<HWND> {
     window.hwnd().ok().map(|h| h.0 as HWND)
 }
 
 pub fn show_quietly(window: &WebviewWindow) {
     if let Some(hwnd) = handle(window) {
-        unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+        // SW_SHOWNOACTIVATE restores a minimized window, but would also shrink a maximized one.
+        unsafe {
+            let minimized = IsIconic(hwnd) != 0;
+            ShowWindow(
+                hwnd,
+                if minimized {
+                    SW_SHOWNOACTIVATE
+                } else {
+                    SW_SHOWNA
+                },
+            );
+        }
+    }
+}
+
+/// Shows a window in front of the others and gives it the keyboard. Only for when the player
+/// asks for it: Windows allows it after a click on the tray icon, but not at just any time.
+/// Tauri's set_focus() does nothing for a window it thinks is hidden, and it thinks ours are.
+pub fn open(window: &WebviewWindow) {
+    show_quietly(window);
+    if let Some(hwnd) = handle(window) {
+        activate(hwnd as isize);
     }
 }
 
@@ -201,9 +223,9 @@ pub fn cursor_on(window: &WebviewWindow) -> bool {
 }
 
 /// Shows the popup next to `cursor`, kept inside that monitor. Size is in CSS pixels.
-pub fn show_popup(app: &AppHandle, cursor: (i32, i32), width: f64, height: f64) {
+pub fn show_popup(app: &AppHandle, cursor: (i32, i32), width: f64, height: f64) -> bool {
     let Some(popup) = app.get_webview_window("popup") else {
-        return;
+        return false;
     };
     let (cx, cy) = (cursor.0 as f64, cursor.1 as f64);
     let monitor = app
@@ -211,7 +233,9 @@ pub fn show_popup(app: &AppHandle, cursor: (i32, i32), width: f64, height: f64) 
         .ok()
         .flatten()
         .or_else(|| app.primary_monitor().ok().flatten());
-    let Some(monitor) = monitor else { return };
+    let Some(monitor) = monitor else {
+        return false;
+    };
 
     let scale = monitor.scale_factor();
     let area = monitor.work_area();
@@ -221,7 +245,8 @@ pub fn show_popup(app: &AppHandle, cursor: (i32, i32), width: f64, height: f64) 
     let h = (height * scale).ceil().min(bottom - top);
 
     let mut x = cx + CURSOR_GAP;
-    if x + w > right {
+    let flipped = x + w > right;
+    if flipped {
         x = cx - CURSOR_GAP - w;
     }
     let x = x.max(left);
@@ -240,6 +265,33 @@ pub fn show_popup(app: &AppHandle, cursor: (i32, i32), width: f64, height: f64) 
             )
         };
     }
+    flipped
+}
+
+/// Shows the tray menu above the pointer, or below it if the taskbar is at the top. Its page
+/// draws the shadow too, which is `edge` wide on every side.
+pub fn show_menu(app: &AppHandle, at: (i32, i32), width: f64, height: f64, edge: f64) {
+    let Some(menu) = app.get_webview_window("menu") else {
+        return;
+    };
+    let monitor = app.monitor_from_point(at.0 as f64, at.1 as f64);
+    let (Ok(Some(monitor)), Some(hwnd)) = (monitor, handle(&menu)) else {
+        return;
+    };
+    let area = monitor.work_area();
+    let (left, top) = (area.position.x, area.position.y);
+    let right = left + area.size.width as i32;
+    let bottom = top + area.size.height as i32;
+    let scale = |size: f64| (size * monitor.scale_factor()).round() as i32;
+    let (w, h, edge) = (scale(width), scale(height), scale(edge));
+    // Where the menu itself goes, then its window with the shadow around it.
+    let (menu_w, menu_h) = (w - 2 * edge, h - 2 * edge);
+    let x = at.0.min(right - menu_w).max(left) - edge;
+    let above = at.1 - menu_h;
+    let y = if above >= top { above } else { at.1 };
+    let y = y.min(bottom - menu_h).max(top) - edge;
+    unsafe { SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_SHOWWINDOW) };
+    activate(hwnd as isize);
 }
 
 /// Starts the main window on a second monitor when there is one.

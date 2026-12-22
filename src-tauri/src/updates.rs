@@ -12,7 +12,7 @@ const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const RETRY_AFTER: Duration = Duration::from_secs(10 * 60);
 
 async fn find(app: &AppHandle) -> Result<Option<Update>, String> {
-    let problem = |e| format!("Couldn't check for updates: {e}");
+    let problem = |e| format!("Unable to check for updates: {e}");
     app.updater()
         .map_err(problem)?
         .check()
@@ -20,19 +20,13 @@ async fn find(app: &AppHandle) -> Result<Option<Update>, String> {
         .map_err(problem)
 }
 
-/// Looks for a newer version, and tells the window and tray when there is one.
+/// Looks for a newer version, and tells the window when there is one.
 #[tauri::command]
 pub async fn check_for_update(app: AppHandle) -> Result<Option<String>, String> {
     let version = find(&app).await?.map(|u| u.version);
     let state = app.state::<App>();
     let old = std::mem::replace(&mut *state.update.lock().unwrap(), version.clone());
     if old != version {
-        if let Some(item) = state.update_item.lock().unwrap().as_ref() {
-            let _ = item.set_text(match &version {
-                Some(v) => format!("Update Available: v{v}"),
-                None => "Check for Updates".into(),
-            });
-        }
         let _ = app.emit("settings-changed", ());
     }
     Ok(version)
@@ -42,9 +36,7 @@ pub async fn check_for_update(app: AppHandle) -> Result<Option<String>, String> 
 /// Tells the window how much is downloaded, as a percentage, whenever that changes.
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
-    let update = find(&app)
-        .await?
-        .ok_or("You already have the latest version.")?;
+    let update = find(&app).await?.ok_or("Up to date.")?;
     let (done, last) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let progress = |size: usize, total: Option<u64>| {
         let done = done.fetch_add(size, Ordering::Relaxed) + size;
@@ -59,7 +51,7 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
     update
         .download_and_install(progress, || {})
         .await
-        .map_err(|e| format!("Couldn't install the update: {e}"))
+        .map_err(|e| format!("Unable to install the update: {e}"))
 }
 
 pub fn watch(app: AppHandle) {

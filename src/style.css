@@ -1,5 +1,10 @@
 :root {
   color-scheme: dark;
+  --subtle: #ffffff0f;
+  --subtle-pressed: #ffffff0a;
+  --flyout: #2c2c2c;
+  --flyout-edge: #00000033;
+  --divider: #ffffff15;
   --line: #3a3d44;
   --button: #24272d;
   --hover: #30343c;
@@ -40,6 +45,11 @@
 /* main.ts sets this. Every text colour is at least 4.5:1 on both backgrounds. */
 :root[data-theme="light"] {
   color-scheme: light;
+  --subtle: #00000009;
+  --subtle-pressed: #00000006;
+  --flyout: #f9f9f9;
+  --flyout-edge: #0000000f;
+  --divider: #0000000f;
   --line: #c4c8cf;
   --button: #ffffff;
   --hover: #e6e9ee;
@@ -79,17 +89,75 @@ body {
   background: var(--bg);
 }
 
-/* Stays in view, so a message is never scrolled out of sight. */
-header {
-  position: sticky;
-  top: 0;
-  padding-bottom: 1px;
-  background: var(--bg);
+/* Only the part under the title bar scrolls. */
+body:not(.popup, .tray) {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+/* Sizes and colours here and in the tray menu are Microsoft's own, from its design guidance
+   and WinUI. This is its taller title bar: the icon is 16px from the edge and the title 16px
+   from that. */
+#titlebar {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  app-region: drag;
+  user-select: none;
+}
+.inactive #titlebar > * {
+  opacity: 0.5;
+}
+#app-icon {
+  width: 16px;
+  margin: 0 16px;
+  app-region: no-drag;
+}
+#app-name {
+  flex: 1;
+  overflow: hidden;
+  font: 12px/16px "Segoe UI Variable Small", "Segoe UI", sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.icon {
+  font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+}
+.caption {
+  flex: none;
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 10px;
+  app-region: no-drag;
+}
+.caption:focus-visible {
+  outline-offset: -2px;
+}
+.caption:hover:enabled,
+.caption[data-state="hover"] {
+  background: var(--subtle);
+}
+.caption:active:enabled,
+.caption[data-state="pressed"] {
+  background: var(--subtle-pressed);
+  color: var(--muted);
+}
+.caption[data-press="close"]:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+.caption[data-press="close"]:active {
+  background: #c42b1ce6;
+  color: #ffffffb3;
 }
 nav {
   display: flex;
   gap: 4px;
-  padding: 8px;
+  padding: 0 8px 8px;
 }
 button {
   padding: 5px 12px;
@@ -98,7 +166,7 @@ button {
   background: var(--button);
   color: inherit;
   font: inherit;
-  cursor: pointer;
+  cursor: default; /* in Windows, the hand is only for links */
 }
 button:disabled {
   opacity: 0.5;
@@ -116,6 +184,8 @@ button[aria-current="true"] {
 }
 
 main {
+  flex: 1;
+  overflow: auto;
   padding: 0 8px 8px;
 }
 #message,
@@ -176,6 +246,19 @@ button.busy:disabled {
   border-radius: 50%;
   background: var(--good);
 }
+/* A small link at the end of Settings. */
+#show-licenses {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+#show-licenses:hover {
+  background: none;
+  text-decoration: underline;
+}
 #licenses {
   max-height: 60vh;
   overflow: auto;
@@ -199,7 +282,39 @@ button.busy:disabled {
   column-gap: 8px;
 }
 #gear .card {
+  position: relative;
   break-inside: avoid;
+}
+/* Small buttons in the corner of a card. */
+.corner {
+  display: flex;
+  float: right;
+  gap: 2px;
+  margin: -2px -4px 0 8px;
+}
+.corner button {
+  padding: 5px 7px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+.corner button:hover {
+  color: var(--info);
+}
+.paste {
+  margin-top: 8px;
+}
+textarea {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  font-size: 0.87rem;
+  resize: vertical;
 }
 .columns {
   columns: 3 30rem;
@@ -268,14 +383,6 @@ small,
 }
 small.bad {
   color: var(--bad);
-}
-details {
-  margin-top: 18px;
-}
-summary {
-  font-size: 1.1rem;
-  font-weight: 600;
-  cursor: pointer;
 }
 #import {
   padding: 8px 0;
@@ -404,9 +511,27 @@ h2 {
   align-items: baseline;
   column-gap: 14px;
 }
+/* The kind of modifier goes first, on the same line as the first of its kind. */
+.mods.by-kind {
+  grid-template-columns: 3.2rem minmax(0, 1fr) auto auto;
+  column-gap: 10px;
+  margin-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.kind {
+  color: var(--muted);
+  font-size: 0.87rem;
+}
+/* Moves its whole row down a little, to set the kinds apart. */
+.kind.first {
+  padding-top: 5px;
+}
 .group,
 .wide {
   grid-column: 1 / -1;
+}
+.rest {
+  grid-column: 2 / -1;
 }
 .group {
   margin: 8px 0 2px;
@@ -514,7 +639,9 @@ h2 {
   column-gap: 14px;
 }
 .filters {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: 3.2rem minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  column-gap: 10px;
   row-gap: 3px;
 }
 .listings {
@@ -533,7 +660,7 @@ h2 {
 .options {
   display: flex;
   flex-wrap: wrap;
-  grid-column: 1 / -1;
+  grid-column: 2 / -1;
   gap: 3px 18px;
 }
 .options > div {
@@ -547,13 +674,17 @@ h2 {
   gap: 4px;
   justify-content: end;
 }
-.limits input {
-  width: 3.6rem;
+.limits input,
+.options input[type="text"] {
+  width: 3.2rem;
   padding: 1px 4px;
   text-align: center;
 }
 .stepper {
   justify-self: end;
+}
+.needed {
+  grid-column: span 2;
 }
 .estimate {
   font-size: 1.25rem;
@@ -582,10 +713,77 @@ h2 {
 .floating {
   position: fixed;
   z-index: 1;
-  width: min(27rem, calc(100vw - 32px));
+  width: min(31rem, calc(100vw - 32px));
   box-sizing: border-box;
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.5);
   pointer-events: none;
+}
+
+/* The tray icon's menu. Its window is transparent, with room for the shadow. */
+.tray {
+  overflow: hidden;
+  background: transparent;
+}
+#menu {
+  width: max-content;
+  margin: 16px;
+  padding: 2px 0;
+  border: 1px solid var(--flyout-edge);
+  border-radius: 8px;
+  background: var(--flyout);
+  background-clip: padding-box;
+  box-shadow: 0 6px 12px rgb(0 0 0 / 0.26);
+  font: 0.93rem/1.43 "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  user-select: none;
+}
+#menu button {
+  display: flex;
+  width: calc(100% - 8px);
+  align-items: center;
+  margin: 4px;
+  padding: 4px 11px 5px;
+  border: 0;
+  outline: 0;
+  background: none;
+  white-space: nowrap;
+}
+#menu button + button {
+  margin-top: 0;
+}
+#menu button:focus {
+  background: var(--subtle);
+}
+#menu button:active {
+  background: var(--subtle-pressed);
+}
+/* The command a click on the icon runs. */
+#menu .default {
+  font-weight: 600;
+}
+/* Every item leaves room for the check mark. */
+#menu button::before {
+  content: "";
+  width: 28px;
+  font: 12px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  text-align: left;
+}
+#menu [aria-checked="true"]::before {
+  content: "\E73E";
+}
+#menu hr {
+  margin: 1px 0;
+  border: 0;
+  border-top: 1px solid var(--divider);
+}
+/* High contrast themes. */
+@media (forced-colors: active) {
+  .caption:hover,
+  .caption[data-state="hover"],
+  #menu button:focus {
+    forced-color-adjust: none;
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
 }
 
 /* The popup window is transparent and sized to #report. */
@@ -600,12 +798,11 @@ h2 {
   align-items: flex-start;
   gap: 6px;
 }
-.popup .report {
-  width: 28rem;
+.popup #report > .card {
+  box-sizing: border-box;
+  width: 31rem;
 }
 .popup .prices {
-  box-sizing: border-box;
-  width: 28rem;
   overflow-y: auto;
 }
 /* Every listing's details, on top of each other over the item's card. */
@@ -617,9 +814,18 @@ h2 {
   align-items: start;
   pointer-events: none;
 }
+/* Without the item's card, they have their own place, kept free so nothing moves. */
+.all-details.beside {
+  position: static;
+  width: 31rem;
+}
+.popup .flipped:has(> .beside) {
+  flex-direction: row-reverse;
+}
 .all-details .card {
+  box-sizing: border-box;
   grid-area: 1 / 1;
-  width: 28rem;
+  width: 31rem;
 }
 .all-details .card:not(.shown),
 .covered {

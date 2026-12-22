@@ -1,7 +1,7 @@
 //! Looks up prices on the trade site. Only for an item the player just copied, or a search
 //! they clicked, and never faster than the site allows.
 
-use crate::import::web_client;
+use crate::import::{address, web_client};
 use crate::ninja::{self, Rates};
 use crate::{windows, App};
 use reqwest::header::HeaderMap;
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use tauri::State;
 use workbench_core::{encode, estimate, listed_item, Choice, Listed, Search};
 
-const API: &str = "https://www.pathofexile.com/api/trade2";
+const API: &str = "www.pathofexile.com/api/trade2";
 /// The most the site gives details of at once.
 const LISTINGS: usize = 10;
 /// More than are shown, for a better estimate.
@@ -183,13 +183,13 @@ pub struct Listing {
 #[derive(Clone, Serialize)]
 pub struct Amount {
     amount: f64,
-    currency: &'static str,
+    currency: String,
 }
 
 #[derive(Clone, Serialize)]
 pub struct Estimated {
-    low: Amount,
-    high: Amount,
+    /// The lowest and highest, in each currency. The first is the one most listings ask for.
+    prices: Vec<(Amount, Amount)>,
     /// There are few listings, or their prices are far apart.
     rough: bool,
     /// How many listings were too cheap to count.
@@ -248,7 +248,7 @@ struct FailureReason {
 }
 
 fn problem(e: impl std::fmt::Display) -> String {
-    format!("Couldn't reach the trade site: {e}")
+    format!("Unable to reach the trade site: {e}")
 }
 
 fn too_many(wait: Duration) -> String {
@@ -258,7 +258,7 @@ fn too_many(wait: Duration) -> String {
         2..=90 => format!("{seconds} seconds"),
         _ => format!("{} minutes", seconds.div_ceil(60)),
     };
-    format!("That's as many searches as the trade site allows for now. Try again in {time}.")
+    format!("Search limit reached. Try again in {time}.")
 }
 
 /// Sends a request, or says how long to wait if it would be one too many.
@@ -294,7 +294,7 @@ async fn ask(request: RequestBuilder, limiter: &Mutex<Limiter>) -> Result<String
             "The trade site refused that search: {}",
             failure.error.message
         ),
-        Err(_) => format!("The trade site isn't working right now ({status})."),
+        Err(_) => format!("Trade site unavailable ({status})."),
     })
 }
 
@@ -338,12 +338,24 @@ fn is_mine(account: &str, seller: &str) -> bool {
     !account.is_empty() && (account == seller || account == name)
 }
 
-/// In Divine Orbs if it's worth one, or else in Exalted Orbs.
-pub fn amount(worth: f64, rates: &Rates) -> Amount {
-    let (amount, currency) = match rates.get("exalted") {
-        Some(exalted) if worth < 1.0 => (worth / exalted, "exalted"),
-        _ => (worth, "divine"),
-    };
+/// Divine Orbs if it's worth one, or else Exalted Orbs.
+pub fn usual(worth: f64) -> &'static str {
+    if worth < 1.0 {
+        "exalted"
+    } else {
+        "divine"
+    }
+}
+
+/// The currencies to show a price in: the main one, then the standard ones.
+pub fn currencies(main: &str) -> impl Iterator<Item = &str> {
+    let standard = ["exalted", "chaos", "divine"].into_iter();
+    std::iter::once(main).chain(standard.filter(move |c| *c != main))
+}
+
+/// `None` if it isn't known what the currency is worth.
+pub fn amount(worth: f64, currency: &str, rates: &Rates) -> Option<Amount> {
+    let amount = worth / rates.get(currency)?;
     // 1.5 matters and 153.5 doesn't. Small ones keep two digits, such as 0.034.
     let places = if amount >= 10.0 {
         1.0
@@ -352,10 +364,10 @@ pub fn amount(worth: f64, rates: &Rates) -> Amount {
     } else {
         10f64.powf(1.0 - amount.log10().floor())
     };
-    Amount {
+    Some(Amount {
         amount: (amount * places).round() / places,
-        currency,
-    }
+        currency: currency.into(),
+    })
 }
 
 /// Marks the player's own listings and those that are too cheap, and estimates the price
@@ -382,10 +394,22 @@ fn judge(listings: &mut [Listing], account: &str, rates: &Rates) -> Option<Estim
         }
     }
     let found = found?;
-    rates.get("exalted")?;
+    // In what most of them ask for, so it reads like the listings do.
+    let mut asked: HashMap<&str, usize> = HashMap::new();
+    let counted = listings.iter().filter(|l| !l.mine && !l.too_cheap);
+    for listing in counted.filter(|l| worth(l).is_some()) {
+        *asked.entry(&listing.currency).or_default() += listing.count;
+    }
+    let all: usize = asked.values().sum();
+    let most = asked.into_iter().find(|(_, count)| count * 2 > all);
+    let currency = most.map_or(usual(found.low), |(currency, _)| currency);
+    let price = |c| Some((amount(found.low, c, rates)?, amount(found.high, c, rates)?));
+    let prices: Vec<_> = currencies(currency).filter_map(price).collect();
+    if prices.is_empty() {
+        return None;
+    }
     Some(Estimated {
-        low: amount(found.low, rates),
-        high: amount(found.high, rates),
+        prices,
         rough: found.rough,
         ignored,
     })
@@ -395,7 +419,7 @@ fn chosen(state: &App, text: &str, choice: Option<Choice>) -> Result<(Search, St
     let settings = state.settings();
     let league = settings.league;
     if league.is_empty() {
-        return Err("Choose your league in Settings first.".into());
+        return Err("Select a league to check prices.".into());
     }
     let mut search = Search::of(text).ok_or("That item can't be searched for.")?;
     match &choice {
@@ -437,7 +461,7 @@ pub async fn check_price(
 
     let body = json!({ "query": query, "sort": { "price": "asc" } }).to_string();
     let request = client
-        .post(format!("{API}/search/poe2/{league}"))
+        .post(address(&format!("{API}/search/poe2/{league}")))
         .header("Content-Type", "application/json")
         .body(body);
     let found: Found = read(&ask(request, &SEARCHES).await?)?;
@@ -446,8 +470,8 @@ pub async fn check_price(
         let mut details = vec![];
         for ids in found.result[..found.result.len().min(COMPARED)].chunks(LISTINGS) {
             let (ids, search) = (ids.join(","), &found.id);
-            let address = format!("{API}/fetch/{ids}?query={search}&realm=poe2");
-            match ask(client.get(address), &FETCHES).await {
+            let fetch = format!("{API}/fetch/{ids}?query={search}&realm=poe2");
+            match ask(client.get(address(&fetch)), &FETCHES).await {
                 Ok(text) => details.extend(read::<Details>(&text)?.result.into_iter().flatten()),
                 // The first ones are enough to show.
                 Err(_) if !details.is_empty() => break,
@@ -486,7 +510,7 @@ pub fn open_trade_site(
     if windows::open_in_browser(&search.address(&league)) {
         Ok(())
     } else {
-        Err("Couldn't open your browser.".into())
+        Err("Unable to open your browser.".into())
     }
 }
 
@@ -508,7 +532,7 @@ pub async fn get_leagues() -> Result<Vec<String>, String> {
     }
     let request = web_client()
         .map_err(problem)?
-        .get(format!("{API}/data/leagues"));
+        .get(address(&format!("{API}/data/leagues")));
     let response = request.send().await.map_err(problem)?;
     let response = response.error_for_status().map_err(problem)?;
     let leagues: Leagues = read(&response.text().await.map_err(problem)?)?;
@@ -595,12 +619,62 @@ mod tests {
             listing("f", 5.0, "odd"),
         ];
         let found = judge(&mut listings, " me ", &rates).unwrap();
-        assert_eq!((found.low.amount, found.low.currency), (1.0, "divine"));
+        assert_eq!(
+            (
+                found.prices[0].0.amount,
+                found.prices[0].0.currency.as_str()
+            ),
+            (1.0, "divine")
+        );
         assert_eq!((found.ignored, found.rough), (2, false));
         let mine: Vec<_> = listings.iter().filter(|l| l.mine).collect();
         assert_eq!(mine.len(), 1);
         assert!(!mine[0].too_cheap);
         assert!(judge(&mut listings, "", &Rates::new()).is_none());
+    }
+
+    #[test]
+    fn estimates_in_the_currency_most_ask_for() {
+        let rates = [
+            ("divine", 1.0),
+            ("exalted", 0.01),
+            ("chaos", 0.1),
+            ("regal", 0.005),
+        ];
+        let rates = rates.map(|(id, worth)| (id.to_string(), worth)).into();
+        let currency = |asked: &[(f64, &str)]| {
+            let sellers = asked.iter().enumerate();
+            let mut listings: Vec<_> = sellers
+                .map(|(i, (amount, currency))| listing(&i.to_string(), *amount, currency))
+                .collect();
+            let found = judge(&mut listings, "", &rates).unwrap();
+            let shown: Vec<_> = found.prices.iter().map(|(low, _)| &low.currency).collect();
+            for standard in ["exalted", "chaos", "divine"] {
+                assert_eq!(shown.iter().filter(|c| **c == standard).count(), 1);
+            }
+            let (low, high) = &found.prices[0];
+            assert_eq!(low.currency, high.currency);
+            (low.amount, low.currency.clone())
+        };
+        let chaos = [
+            (3.0, "chaos"),
+            (3.0, "chaos"),
+            (30.0, "exalted"),
+            (3.0, "chaos"),
+            (60.0, "regal"),
+        ];
+        assert_eq!(currency(&chaos), (3.0, "chaos".into()));
+        let regal = [(60.0, "regal"); 5];
+        assert_eq!(currency(&regal), (60.0, "regal".into()));
+        // No currency has more than half.
+        let mixed = [
+            (3.0, "chaos"),
+            (3.0, "chaos"),
+            (30.0, "exalted"),
+            (30.0, "exalted"),
+            (60.0, "regal"),
+        ];
+        assert_eq!(currency(&mixed), (30.0, "exalted".into()));
     }
 
     #[test]
@@ -612,15 +686,14 @@ mod tests {
     }
 
     #[test]
-    fn shows_amounts_in_a_sensible_currency() {
-        let rates = [("exalted".to_string(), 0.01)].into();
-        let shown = |worth| {
-            let Amount { amount, currency } = amount(worth, &rates);
-            (amount, currency)
-        };
-        assert_eq!(shown(153.52), (154.0, "divine"));
-        assert_eq!(shown(1.52), (1.5, "divine"));
-        assert_eq!(shown(0.2), (20.0, "exalted"));
-        assert_eq!(shown(0.000344), (0.034, "exalted"));
+    fn rounds_amounts() {
+        let rates = [("divine", 1.0), ("exalted", 0.01)];
+        let rates = rates.map(|(id, worth)| (id.to_string(), worth)).into();
+        let shown = |worth, currency| amount(worth, currency, &rates).map(|a| a.amount);
+        assert_eq!(shown(153.52, "divine"), Some(154.0));
+        assert_eq!(shown(1.52, "divine"), Some(1.5));
+        assert_eq!(shown(0.2, "exalted"), Some(20.0));
+        assert_eq!(shown(0.000344, "exalted"), Some(0.034));
+        assert_eq!(shown(1.0, "odd"), None);
     }
 }

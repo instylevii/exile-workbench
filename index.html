@@ -7,6 +7,13 @@
   </head>
   <body>
     <header>
+      <div id="titlebar">
+        <img id="app-icon" src="/src-tauri/icons/32x32.png?no-inline" alt="" />
+        <span id="app-name">Exile Workbench</span>
+        <button class="caption icon" data-press="minimize" title="Minimize" aria-label="Minimize">&#xE921;</button>
+        <button class="caption icon" data-press="maximize" title="Maximize" aria-label="Maximize">&#xE922;</button>
+        <button class="caption icon" data-press="close" title="Close" aria-label="Close">&#xE8BB;</button>
+      </div>
       <nav>
         <button data-tab="history">History</button>
         <button data-tab="gear">Gear</button>
@@ -30,9 +37,8 @@
             </div>
             <form id="import">
               <label for="code">Import Code</label>
-              <small id="code-help">Path of Building 2, pobb.in or poe.ninja</small>
               <div class="field">
-                <input id="code" type="text" aria-describedby="code-help code-status" placeholder="Paste a code or link" autocomplete="off" spellcheck="false" />
+                <input id="code" type="text" aria-describedby="code-status" placeholder="Path of Building 2 code, pobb.in or poe.ninja link" autocomplete="off" spellcheck="false" />
                 <button disabled>Import</button>
               </div>
               <p id="code-status" role="status" hidden></p>
@@ -41,26 +47,35 @@
           </div>
           <div class="panel">
             <h2>Item Results</h2>
-            <label class="row">
-              <span>Show Results In <small>Items you copy are always added to History too.</small></span>
-              <select id="mode">
+            <div class="row">
+              <span id="mode-name">Show Results In</span>
+              <select id="mode" aria-labelledby="mode-name">
                 <option value="popup">Overlay</option>
                 <option value="both">Overlay and App</option>
                 <option value="window">App</option>
               </select>
+            </div>
+            <label class="row">
+              <span>Item Comparison</span>
+              <input id="compare" type="checkbox" />
             </label>
+            <label class="row">
+              <span>Price Check</span>
+              <input id="price-check" type="checkbox" />
+            </label>
+            <p id="nothing-on" class="warn" hidden>Item results are disabled.</p>
           </div>
           <div class="panel">
             <h2>Price Checks</h2>
-            <label class="row">
-              <span>League <small>Choose one to see trade site prices for items you copy.</small></span>
-              <select id="league">
-                <option value="">Off</option>
+            <div class="row">
+              <span id="league-name">League</span>
+              <select id="league" aria-labelledby="league-name">
+                <option value="">Choose a League</option>
               </select>
-            </label>
-            <label class="row">
-              <span>Lowest Roll <small>What each modifier's minimum starts at. Lower finds more items, but less similar ones.</small></span>
-              <select id="lowest-roll">
+            </div>
+            <div class="row">
+              <span id="lowest-roll-name">Lowest Roll</span>
+              <select id="lowest-roll" aria-labelledby="lowest-roll-name">
                 <option value="tier">Same Tier (Default)</option>
                 <option value="0">Same or Better</option>
                 <option value="5">5% Lower</option>
@@ -70,39 +85,52 @@
                 <option value="50">50% Lower</option>
                 <option value="any">Any Roll</option>
               </select>
-            </label>
+            </div>
             <label class="row">
-              <span>Account Name <small>Optional. Marks your own listings and leaves them out of estimates. It stays on this PC.</small></span>
+              <span>Account Name <small>Excludes your listings from price estimates.</small></span>
               <input id="account" type="text" placeholder="Name#1234" autocomplete="off" spellcheck="false" />
             </label>
           </div>
           <div class="panel">
             <h2>Appearance</h2>
-            <label class="row">
-              <span>Theme <small>The overlay is always dark, to suit the game.</small></span>
-              <select id="theme">
+            <div class="row">
+              <span id="theme-name">Theme</span>
+              <select id="theme" aria-labelledby="theme-name">
                 <option value="system">System Setting</option>
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>
               </select>
-            </label>
-            <label class="row">
-              <span>Text Size <small>Also applies to the overlay.</small></span>
-              <select id="text-size">
+            </div>
+            <div class="row">
+              <span id="text-size-name">Text Size</span>
+              <select id="text-size" aria-labelledby="text-size-name">
                 <option value="small">Small</option>
                 <option value="medium">Medium (Default)</option>
                 <option value="large">Large</option>
               </select>
-            </label>
+            </div>
+          </div>
+          <div class="panel">
+            <h2>Data and Integrations</h2>
+            <div class="row">
+              <span>Data Folder
+                <small id="folder"></small>
+                <small>Where the app keeps your gear and build data. Point an AI assistant like Claude or Gemini here for help with upgrades and build planning.</small>
+              </span>
+              <div class="buttons">
+                <button id="choose-folder">Choose Folder…</button>
+                <button id="own-folder">Use Default</button>
+              </div>
+            </div>
           </div>
           <div class="panel">
             <h2>Startup and Updates</h2>
             <label class="row">
-              <span>Start with Windows <small>Opens in the tray.</small></span>
+              <span>Start with Windows</span>
               <input id="autostart" type="checkbox" />
             </label>
             <label class="row">
-              <span>Check for Updates Automatically <small>Checks GitHub for new versions.</small></span>
+              <span>Check for Updates Automatically</span>
               <input id="check-updates" type="checkbox" />
             </label>
             <div class="row" id="update">
@@ -111,30 +139,8 @@
               <button id="install-update" hidden>Install and Restart</button>
             </div>
           </div>
-          <div class="panel">
-            <details id="advanced">
-              <summary>Advanced</summary>
-              <div class="row">
-                <span>Data Folder
-                  <small id="folder"></small>
-                  <small>Where the app saves your gear. You only need to change it to share your gear with an AI assistant: choose the folder your assistant uses, with a <code>notes</code> folder inside.</small>
-                </span>
-                <div class="buttons">
-                  <button id="choose-folder">Choose Folder…</button>
-                  <button id="own-folder">Use Default</button>
-                </div>
-              </div>
-            </details>
-          </div>
-          <div class="panel">
-            <h2>About</h2>
-            <div class="row">
-              <span>Open Source Licences</span>
-              <button id="show-licenses">Show</button>
-            </div>
-            <p class="muted">Not affiliated with or endorsed by Grinding Gear Games in any way.</p>
-          </div>
         </div>
+        <button id="show-licenses" aria-expanded="false" aria-controls="licenses">Open Source Licences</button>
         <pre id="licenses" tabindex="0" hidden></pre>
       </section>
     </main>

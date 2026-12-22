@@ -81,7 +81,6 @@ pub struct Extras {
     pub physical_dps: f64,
     /// Lines such as "Corrupted".
     pub marks: Vec<&'static str>,
-    pub desecrated: bool,
     /// The game calls its rarity "Currency".
     pub currency: bool,
     pub stack: u32,
@@ -89,7 +88,7 @@ pub struct Extras {
 }
 
 /// Lines the game adds for what was done to an item.
-const MARKS: [&str; 4] = ["Corrupted", "Twice Corrupted", "Mirrored", "Sanctified"];
+pub(crate) const MARKS: [&str; 4] = ["Corrupted", "Twice Corrupted", "Mirrored", "Sanctified"];
 
 #[derive(Debug, Clone)]
 pub struct Item {
@@ -114,6 +113,14 @@ pub struct Item {
 }
 
 impl Item {
+    /// Lists its sockets after its other properties. They must all be there already.
+    pub(crate) fn show_sockets(&mut self) {
+        if self.extras.sockets > 0 {
+            let sockets = self.extras.sockets.to_string();
+            self.properties.push(("Sockets".into(), sockets));
+        }
+    }
+
     /// Fills in missing tiers from another copy of the same item.
     pub fn copy_tiers(&mut self, from: &Item) {
         for m in self.mods.iter_mut().filter(|m| m.tier.is_none()) {
@@ -326,11 +333,9 @@ pub fn parse_item(text: &str) -> Option<Item> {
             continue;
         }
         let mut header = Modifier::default();
-        let mut header_desecrated = false;
         for line in section {
             if line.starts_with('{') {
                 header = read_header(line);
-                header_desecrated = line.starts_with("{ Desecrated");
                 header.part = Some(HEADER_PART + item.mods.len());
                 continue;
             }
@@ -346,8 +351,6 @@ pub fn parse_item(text: &str) -> Option<Item> {
                 Kind::Other => marked_kind(&line[text.len()..]),
                 kind => kind,
             };
-            item.extras.desecrated |=
-                header_desecrated || line[text.len()..].contains("(desecrated)");
             let fractured = header.fractured || line[text.len()..].contains("(fractured)");
             item.mods.push(Modifier {
                 ranged: (full != text).then_some(full),
@@ -373,6 +376,7 @@ pub fn parse_item(text: &str) -> Option<Item> {
         mods::add_rolled_tiers(&item.name, &mut item.mods);
     }
     score_mods(&mut item, &local_defences);
+    item.show_sockets();
     item.sort_mods();
     Some(item)
 }

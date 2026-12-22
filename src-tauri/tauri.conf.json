@@ -17,10 +17,26 @@
         "url": "index.html",
         "width": 480,
         "height": 760,
-        "minWidth": 380,
+        "minWidth": 360,
         "minHeight": 400,
+        "decorations": false,
         "focus": false,
         "visible": false
+      },
+      {
+        "label": "menu",
+        "title": "Exile Workbench menu",
+        "url": "menu.html",
+        "width": 260,
+        "height": 260,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "shadow": false,
+        "resizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": false
       },
       {
         "label": "popup",

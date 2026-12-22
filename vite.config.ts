@@ -6,6 +6,6 @@ export default defineConfig({
   build: {
     target: "es2022",
     // One page per window.
-    rollupOptions: { input: ["index.html", "popup.html"] },
+    rollupOptions: { input: ["index.html", "popup.html", "menu.html"] },
   },
 });

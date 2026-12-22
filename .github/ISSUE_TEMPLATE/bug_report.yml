@@ -1,5 +1,5 @@
 name: Bug report
-description: Something is wrong or doesn't work
+description: Report incorrect or unexpected behaviour
 labels: [bug]
 body:
   - type: textarea
@@ -12,7 +12,7 @@ body:
     id: item
     attributes:
       label: Item text
-      description: If an item was read or judged wrongly, copy it in game with Ctrl+C and paste it here.
+      description: If the issue concerns an item, copy it in game with Ctrl+C and paste it here.
       render: text
   - type: input
     id: version

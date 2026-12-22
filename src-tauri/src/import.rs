@@ -30,26 +30,40 @@ pub fn adopt_save_file(settings: &mut Settings, imported: &Path) -> bool {
     }
 }
 
+/// A server for tests to use instead of the real sites. Released builds never have one.
+fn stand_in() -> Option<String> {
+    let given = std::env::var("EXILE_WORKBENCH_SITES").ok();
+    given.filter(|_| cfg!(debug_assertions))
+}
+
+/// The address of a page, such as "pobb.in/abc", for `web_client`.
+pub fn address(page: &str) -> String {
+    match stand_in() {
+        Some(server) => format!("{server}/{page}"),
+        None => format!("https://{page}"),
+    }
+}
+
 /// For everything the app gets from the web, apart from updates.
 pub fn web_client() -> reqwest::Result<reqwest::Client> {
     reqwest::Client::builder()
         .user_agent(concat!("ExileWorkbench/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(15))
-        .https_only(true)
+        .https_only(stand_in().is_none())
         .build()
 }
 
 /// Gets one import code. Only ever called for a link the user has just pasted.
-async fn download(site: &str, address: &str) -> Result<String, String> {
-    let problem = |e: reqwest::Error| format!("Couldn't get the build from {site}: {e}");
+async fn download(site: &str, link: &str) -> Result<String, String> {
+    let problem = |e: reqwest::Error| format!("Unable to get the build from {site}: {e}");
     let mut response = web_client()
         .map_err(problem)?
-        .get(address)
+        .get(address(link.trim_start_matches("https://")))
         .send()
         .await
         .map_err(problem)?;
     if response.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err(format!("{site} doesn't have that build. Check the link."));
+        return Err("Build not found. Check the link.".into());
     }
     if !response.status().is_success() {
         return Err(format!(
@@ -61,7 +75,7 @@ async fn download(site: &str, address: &str) -> Result<String, String> {
     while let Some(chunk) = response.chunk().await.map_err(problem)? {
         code.extend_from_slice(&chunk);
         if code.len() > MAX_CODE {
-            return Err("That build is too big to import.".into());
+            return Err("Build is too large.".into());
         }
     }
     String::from_utf8(code).map_err(|_| format!("{site} sent something that isn't a build."))
@@ -77,7 +91,7 @@ fn read_pasted(text: &str) -> Result<Pasted, String> {
     match link_address(text) {
         Some((site, address)) => Ok(Pasted::Link(site, address)),
         None if text.contains("maxroll.gg") => {
-            Err("Maxroll links don't work here. Import the link in Path of Building 2, then paste the import code it generates.".into())
+            Err("Maxroll links are not supported. Import the link in Path of Building 2 and paste its code.".into())
         }
         // Import codes never have a dot in them.
         None if text.contains('.') => {
@@ -118,7 +132,7 @@ pub async fn import_build(app: AppHandle, text: String) -> Result<(), String> {
         pasted = unpack(&download(site, address).await?)?;
     }
     let Pasted::Build(xml, _) = pasted else {
-        return Err("That link doesn't lead to a build.".into());
+        return Err("Invalid build link.".into());
     };
 
     let state = app.state::<App>();
@@ -126,7 +140,7 @@ pub async fn import_build(app: AppHandle, text: String) -> Result<(), String> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     }
-    fs::write(&file, xml).map_err(|e| format!("Couldn't save the build: {e}"))?;
+    fs::write(&file, xml).map_err(|e| format!("Unable to save the build: {e}"))?;
 
     let mut settings = state.settings();
     settings.pob_build = Some(file);

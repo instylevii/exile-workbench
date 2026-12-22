@@ -2,7 +2,7 @@
 // Shown in the overlay and History.
 
 import { invoke } from "@tauri-apps/api/core";
-import { el, itemTitle, keyWordText, modifierTable, propertyRow, titleCase, type Modifier, type Rarity } from "./item";
+import { el, itemCard, keyWordText, kindCell, titleCase, type Modifier, type ShownItem } from "./item";
 import type { Report } from "./report";
 
 // Mirrors the Rust types in src-tauri/core/src/trade.rs, listing.rs and src-tauri/src/prices.rs.
@@ -15,6 +15,9 @@ interface Filter {
   max: number | null;
   /** The lowest and highest roll of the modifier's tier, if that is known. */
   tier: [number, number] | null;
+  /** The tier of each modifier it adds up, if known. 1 is the best. */
+  levels: { tier: number; tiers: number | null }[];
+  kind: Modifier["kind"];
   on: boolean;
   /** Counts towards `need`. The others are always needed while they are on. */
   counted: boolean;
@@ -41,23 +44,19 @@ interface Listing extends Amount {
   count: number;
   mine: boolean;
   tooCheap: boolean;
-  item: {
-    name: string;
-    rarity: Rarity;
-    properties: [string, string][];
-    mods: Modifier[];
-    marks: string[];
-  };
+  item: ShownItem;
 }
 interface Prices {
   total: number;
   listings: Listing[];
-  estimate: { low: Amount; high: Amount; rough: boolean; ignored: number } | null;
+  /** The lowest and highest in each currency. The first is the one most listings ask for. */
+  estimate: { prices: [Amount, Amount][]; rough: boolean; ignored: number } | null;
 }
 /** Mirrors src-tauri/src/ninja.rs. */
 interface Going {
-  price: Amount;
-  stack: Amount | null;
+  /** In each currency, the main one first. */
+  price: Amount[];
+  stack: Amount[] | null;
   /** Over a week, as a percentage. */
   change: number | null;
   listed: number | null;
@@ -91,7 +90,10 @@ function age(date: string) {
 }
 
 const currencyName = (currency: string) => titleCase(currency.replaceAll("-", " "));
-const amountText = ({ amount, currency }: Amount) => `${amount.toLocaleString()} ${currencyName(currency)}`;
+const amountOnly = ({ amount }: Amount) => amount.toLocaleString(undefined, { maximumSignificantDigits: 6 });
+const amountText = (amount: Amount) => `${amountOnly(amount)} ${currencyName(amount.currency)}`;
+/** The same price in the other currencies. */
+const otherCurrencies = (prices: string[]) => el("div", "muted", prices.join("  ·  "));
 
 /** Next to the row in the main window, on whichever side has more room. */
 const floating: Details = () => {
@@ -112,37 +114,31 @@ const floating: Details = () => {
 const inWindow: Place = { resized() {}, allowTyping() {}, startTyping: async () => {}, stopTyping() {}, details: floating };
 
 function detailsCard(listing: Listing) {
-  const { name, rarity, properties, mods, marks } = listing.item;
-  const card = el("article", `card item details ${rarity}`);
-  card.append(itemTitle(name));
-  if (properties.length) card.append(propertyRow(properties));
-  if (mods.length) card.append(modifierTable(mods));
-  if (marks.length) card.append(el("div", "bad notes", marks.join(", ")));
+  const card = itemCard(listing.item);
+  card.classList.add("details");
   card.append(el("div", "muted notes", `Listed for ${amountText(listing)}, ${age(listing.listed).toLowerCase()}`));
   return card;
 }
 
 function estimateRows(estimate: Prices["estimate"]) {
   if (!estimate) return [];
-  const { low, high, rough, ignored } = estimate;
+  const { prices, rough, ignored } = estimate;
   const heading = el("div", "group");
   heading.append(el("span", "", "Estimated Price"));
   if (rough) heading.append(el("span", "warn", "Rough"));
-  const same = low.currency === high.currency;
-  const text =
-    same && low.amount === high.amount
-      ? amountText(low)
-      : `${same ? low.amount.toLocaleString() : amountText(low)} - ${amountText(high)}`;
-  const rows = [heading, el("b", "estimate", text)];
+  const [main, ...others] = prices.map(([low, high]) =>
+    low.amount === high.amount ? amountText(low) : `${amountOnly(low)} - ${amountText(high)}`,
+  );
+  const rows = [heading, el("b", "estimate", main), otherCurrencies(others)];
   const notes = [];
-  if (rough) notes.push("There are few similar listings, or their prices are far apart.");
-  if (ignored) notes.push(`Leaves out ${ignored} that ${ignored === 1 ? "looks" : "look"} too cheap to be real.`);
-  if (notes.length) rows.push(el("div", "muted small", notes.join(" ")));
+  if (rough) notes.push("Low confidence");
+  if (ignored) notes.push(`${ignored} ${ignored === 1 ? "outlier" : "outliers"} excluded`);
+  if (notes.length) rows.push(el("div", "muted small", notes.join(", ")));
   return rows;
 }
 
 function listingRows({ total, listings, estimate }: Prices, details: Details) {
-  if (!total) return [el("div", "muted", "Nothing like it is listed. Switch something off or lower a minimum.")];
+  if (!total) return [el("div", "muted", "No results. Try fewer filters.")];
   const table = el("div", "listings");
   const shown = listings.slice(0, SHOWN);
   const cards = shown.map(detailsCard);
@@ -154,7 +150,7 @@ function listingRows({ total, listings, estimate }: Prices, details: Details) {
     price.append(el("b", "", amountText(listing)));
     if (listing.count > 1) price.append(el("span", "muted", ` ×${listing.count}`));
     if (listing.mine) price.append(" ", el("span", "badge good", "You"));
-    if (listing.tooCheap) price.append(" ", el("span", "badge", "Too Cheap"));
+    if (listing.tooCheap) price.append(" ", el("span", "badge", "Outlier"));
     row.append(price, el("div", "range", `Item Level ${listing.itemLevel}`), el("div", "range", age(listing.listed)));
     for (const type of ["mouseenter", "focus"]) row.addEventListener(type, () => point(cards[i], row));
     for (const type of ["mouseleave", "blur"]) row.addEventListener(type, () => point(null, row));
@@ -164,6 +160,19 @@ function listingRows({ total, listings, estimate }: Prices, details: Details) {
   const found = `${total.toLocaleString()}${total >= MOST_COUNTED ? "+" : ""} found`;
   heading.append(el("span", "", "Cheapest Listings"), el("span", "", found));
   return [...estimateRows(estimate), heading, table];
+}
+
+/** The tier of a filter's modifier, or of each one it adds up. */
+function tierCell({ levels }: Filter) {
+  const all = levels.map(({ tier }) => tier);
+  const cell = el("div", all.length && all.every((tier) => tier === 1) ? "tier top" : "tier");
+  cell.textContent = all.map((tier) => `T${tier}`).join(", ");
+  if (all.length > 1) cell.title = `Adds up modifiers of tiers ${all.join(", ")}. Tier 1 is the best.`;
+  else if (all.length) {
+    const of = levels[0].tiers ? ` of ${levels[0].tiers}` : "";
+    cell.title = `Tier ${all[0]}${of}. Tier 1 is the best.`;
+  }
+  return cell;
 }
 
 /** The numbers for "Modifiers Needed", which has only a few choices. */
@@ -185,39 +194,50 @@ function stepper(name: string, show: () => string, change: (direction: number) =
   return node;
 }
 
-/** The going price on poe.ninja. Fills in when it arrives. */
+/**
+ * The going price on poe.ninja. Fills in when it arrives.
+ * `showIn` shows it in the currency the listings use, so the two are easy to compare.
+ */
 function goingPrice(report: Report, market: Market, place: Place) {
   const section = el("div");
   const heading = el("div", "group");
   heading.append(el("span", "", "poe.ninja Price"));
-  const answer = el("div", "muted", "Loading…");
-  section.append(heading, answer);
-  const show = async () => {
+  section.append(heading, el("div", "muted", "Loading…"));
+  let latest = 0;
+  const answer = async (currency?: string) => {
     try {
-      const going = await invoke<Going | null>("going_price", { text: report.text });
-      if (!going) {
-        answer.textContent = `poe.ninja has no price for this ${market.unique ? "unique" : "item"}.`;
-        return;
-      }
+      const going = await invoke<Going | null>("going_price", { text: report.text, currency });
+      if (!going) return [el("div", "muted", `poe.ninja has no price for this ${market.unique ? "unique" : "item"}.`)];
       const { price, stack, change, listed } = going;
       const row = el("div");
-      row.append(el("b", "estimate", amountText(price)));
+      const [main, ...others] = price.map(amountText);
+      row.append(el("b", "estimate", main));
       if (stack) row.append(el("span", "muted", " each"));
       const notes = [];
       if (change !== null && Math.abs(change) >= 1) {
         notes.push(`${change > 0 ? "Up" : "Down"} ${Math.round(Math.abs(change)).toLocaleString()}% this week`);
       }
       if (listed !== null) notes.push(`${listed.toLocaleString()} listed`);
-      answer.replaceWith(row);
-      if (stack) section.append(el("div", "", `Your stack of ${market.count.toLocaleString()}: ${amountText(stack)}`));
-      if (notes.length) section.append(el("div", "muted small", `${notes.join(", ")}.`));
+      const rows = [row, otherCurrencies(others)];
+      if (stack) {
+        const [total, ...rest] = stack.map(amountText);
+        rows.push(el("div", "", `Your stack of ${market.count.toLocaleString()}: ${total}`), otherCurrencies(rest));
+      }
+      if (notes.length) rows.push(el("div", "muted small", `${notes.join(", ")}.`));
+      return rows;
     } catch (error) {
-      answer.textContent = String(error);
-      answer.className = "bad";
+      return [el("div", "bad", String(error))];
     }
   };
-  void show().then(() => place.resized());
-  return section;
+  const showIn = async (currency?: string) => {
+    const mine = ++latest;
+    const rows = await answer(currency);
+    if (mine !== latest) return; // asked again since
+    section.replaceChildren(heading, ...rows);
+    place.resized();
+  };
+  void showIn();
+  return { section, showIn };
 }
 
 /** Whether there is any way to price it. */
@@ -225,12 +245,16 @@ export const hasPrice = ({ search, market }: Report) => !!(search || market);
 
 /** What it is worth: from the trade site, poe.ninja or both. */
 export function pricePanel(report: Report, league: string, place: Place = inWindow) {
-  const panel = report.search ? searchPanel(report, league, place) : el("section", "prices");
-  if (report.market) {
-    const going = goingPrice(report, report.market, place);
-    if (report.search) panel.querySelector(".results")!.before(going);
-    else panel.append(priceHeading(league), going);
+  const going = report.market && goingPrice(report, report.market, place);
+  if (!report.search) {
+    const panel = el("section", "prices");
+    panel.append(priceHeading(league), ...(going ? [going.section] : []));
+    return panel;
   }
+  const panel = searchPanel(report, league, place, ({ estimate }) => {
+    if (estimate) void going?.showIn(estimate.prices[0][0].currency);
+  });
+  if (going) panel.querySelector(".results")!.before(going.section);
   return panel;
 }
 
@@ -241,7 +265,7 @@ function priceHeading(league: string) {
 }
 
 /** What to search for, and what it found. Searches straight away, then when asked to. */
-function searchPanel(report: Report, league: string, place: Place) {
+function searchPanel(report: Report, league: string, place: Place, found: (prices: Prices) => void) {
   const search = structuredClone(report.search!);
   const { filters } = search;
   const unique = report.rarity === "unique";
@@ -257,13 +281,14 @@ function searchPanel(report: Report, league: string, place: Place) {
   actions.append(searchButton, browserButton);
 
   /** A box to type a minimum or maximum in. Empty accepts any. */
-  function limit(filter: Filter, end: "min" | "max") {
+  function limit(filter: Filter, end: "min" | "max", only = false) {
     const input = document.createElement("input");
     input.type = "text";
     input.inputMode = "decimal";
-    input.placeholder = end === "min" ? "Min" : "Max";
+    input.placeholder = only ? "Any" : end === "min" ? "Min" : "Max";
     input.setAttribute("aria-label", `${end === "min" ? "Minimum" : "Maximum"}: ${filter.text}`);
-    if (filter.tier) input.title = `Its tier rolls ${filter.tier[0]}-${filter.tier[1]}. Empty accepts any.`;
+    if (only) input.title = "Minimum";
+    else if (filter.tier) input.title = `Its tier rolls ${filter.tier[0]}-${filter.tier[1]}. Empty accepts any.`;
     const show = () => (input.value = filter[end] === null ? "" : String(filter[end]));
     show();
     input.addEventListener("pointerenter", () => place.allowTyping(true));
@@ -274,6 +299,7 @@ function searchPanel(report: Report, league: string, place: Place) {
       await place.startTyping();
       // The top of the tier is the usual maximum, so it is there to keep or type over.
       if (end === "max" && !input.value && filter.tier) input.value = String(filter.tier[1]);
+      if (only && !input.value) input.value = String(filter.value);
       input.focus();
       input.select();
     });
@@ -324,26 +350,37 @@ function searchPanel(report: Report, league: string, place: Place) {
     });
     const limits = el("div", "limits");
     if (filter.value !== null && filter.on) limits.append(limit(filter, "min"), limit(filter, "max"));
-    return [label, limits];
+    return [label, limits, tierCell(filter)];
   }
 
   function drawFilters() {
-    list.replaceChildren(...filters.filter((filter) => !filter.option).flatMap(row));
+    const options = el("div", "options");
+    for (const filter of filters.filter((filter) => filter.option)) {
+      const option = el("div");
+      if (filter.value !== null) option.append(el("span", "", filter.text), limit(filter, "min", true));
+      else if (filter.text.startsWith("Base: ")) option.append(row(filter)[0]);
+      else option.append(el("span", "bad", filter.text)); // such as Corrupted
+      options.append(option);
+    }
+    const total = (filter: Filter) => {
+      const limits = el("div", "limits");
+      limits.append(limit(filter, "min", true));
+      return [keyWordText(filter.text), limits, tierCell(filter)];
+    };
+    // The same order as the item's own card: about the item, then its modifiers by kind.
+    const totals = filters.filter((filter) => !filter.option && !filter.counted);
+    list.replaceChildren(...[...totals.map(total), [options]].flatMap((cells) => [el("div", "kind"), ...cells]));
+    list.firstElementChild!.textContent = "Item";
+    const mods = filters.filter((filter) => filter.counted);
+    for (const [i, filter] of mods.entries()) list.append(kindCell(filter.kind, mods[i - 1]?.kind), ...row(filter));
     if (!unique && counted() > 1) {
       const needed = stepper(
         "modifiers needed",
         () => `${search.need} of ${counted()}`,
         (direction) => (search.need = Math.max(1, Math.min(search.need + direction, counted()))),
       );
-      list.append(el("div", "muted", "Modifiers Needed"), needed);
+      list.append(el("div", "muted needed", "Modifiers Needed"), needed);
     }
-    const options = el("div", "options");
-    for (const filter of filters.filter((filter) => filter.option)) {
-      const option = el("div");
-      option.append(...row(filter));
-      options.append(option);
-    }
-    list.append(el("div", "group", "Item"), options);
   }
 
   const request = () => ({
@@ -362,7 +399,9 @@ function searchPanel(report: Report, league: string, place: Place) {
     await new Promise((resolve) => setTimeout(resolve, delay));
     if (!panel.isConnected) return; // another item has replaced it
     try {
-      show(...listingRows(await invoke<Prices>("check_price", request()), place.details));
+      const prices = await invoke<Prices>("check_price", request());
+      show(...listingRows(prices, place.details));
+      found(prices);
     } catch (error) {
       show(el("div", "bad notes", String(error)));
     }

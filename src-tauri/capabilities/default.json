@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "What the app's own pages may use",
-  "windows": ["main", "popup"],
+  "windows": ["main", "popup", "menu"],
   "permissions": [
     "core:event:default",
     "dialog:allow-open",

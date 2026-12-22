@@ -1,7 +1,7 @@
 //! Reads a build saved by Path of Building 2: equipped gear and resistance totals.
 
 use crate::character::{Resistance, Resistances};
-use crate::item::{number, score_mods, Extras, Item, Kind, Modifier, Rarity};
+use crate::item::{number, score_mods, Extras, Item, Kind, Modifier, Rarity, MARKS};
 use crate::{mods, weapon};
 use regex::{Captures, Regex};
 use roxmltree::{Document, Node};
@@ -24,15 +24,25 @@ impl Build {
 
     /// Swaps in an item equipped since the build was made, and updates the resistances.
     pub fn equip(&mut self, slot: &'static str, item: Item) {
-        for kind in ["Fire", "Cold", "Lightning", "Chaos"] {
-            let stat = format!("{kind} res");
-            let old = self.item(slot).and_then(|i| i.stat(&stat)).unwrap_or(0.0);
-            let change = item.stat(&stat).unwrap_or(0.0) - old;
-            self.resistances.change(kind, change);
-        }
+        self.change_resistances(slot, Some(&item));
         match self.gear.iter_mut().find(|(s, _)| *s == slot) {
             Some((_, old)) => *old = item,
             None => self.gear.push((slot, item)),
+        }
+    }
+
+    /// Takes off the item in a slot, and updates the resistances.
+    pub fn remove(&mut self, slot: &str) {
+        self.change_resistances(slot, None);
+        self.gear.retain(|(s, _)| *s != slot);
+    }
+
+    fn change_resistances(&mut self, slot: &str, new: Option<&Item>) {
+        for kind in ["Fire", "Cold", "Lightning", "Chaos"] {
+            let stat = format!("{kind} res");
+            let of = |item: Option<&Item>| item.and_then(|i| i.stat(&stat)).unwrap_or(0.0);
+            let change = of(new) - of(self.item(slot));
+            self.resistances.change(kind, change);
         }
     }
 }
@@ -200,7 +210,10 @@ fn parse_pob_item(text: &str, slot: &'static str) -> Item {
         other: vec![],
         unidentified: false,
         estimated: false,
-        extras: Extras::default(),
+        extras: Extras {
+            sockets: field("Sockets:").map_or(0, |s| s.matches('S').count()),
+            ..Extras::default()
+        },
     };
 
     let mut show = |name: String, value: Option<&str>, unit: (&str, &str)| {
@@ -234,7 +247,8 @@ fn parse_pob_item(text: &str, slot: &'static str) -> Item {
     let implicits = field("Implicits:").map_or(0.0, number) as usize;
     let mut raw = vec![];
     for (i, line) in lines[mods_start..].iter().enumerate() {
-        if matches!(*line, "Corrupted" | "Mirrored") {
+        if let Some(mark) = MARKS.iter().find(|mark| *mark == line) {
+            item.extras.marks.push(mark);
             continue;
         }
         if let Some((mut modifier, text)) = resolve(line, variant, catalyst) {
@@ -269,6 +283,7 @@ fn parse_pob_item(text: &str, slot: &'static str) -> Item {
         item.estimated = local_defences.is_empty(); // shields and foci have no damage
     }
     score_mods(&mut item, &local_defences);
+    item.show_sockets();
     item.sort_mods();
     item
 }

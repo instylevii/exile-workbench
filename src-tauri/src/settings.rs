@@ -54,9 +54,13 @@ pub struct Settings {
     pub pob_build: Option<PathBuf>,
     pub swapped: Swapped,
     pub mode: Mode,
+    /// Compare copied items with the player's gear.
+    pub compare: bool,
+    /// Look up what copied items sell for. Needs a league too.
+    pub price_check: bool,
     pub text_size: TextSize,
     pub theme: Theme,
-    /// The league to check prices in, as the trade site writes it. Empty means prices are off.
+    /// The league to check prices in, as the trade site writes it. Empty until one is chosen.
     pub league: String,
     /// The lowest rolls a price check starts with: "tier", "any" or a percentage. See
     /// `Search::accept`.
@@ -74,6 +78,8 @@ impl Default for Settings {
             pob_build: None,
             swapped: Swapped::default(),
             mode: Mode::Popup,
+            compare: true,
+            price_check: true,
             text_size: TextSize::Medium,
             theme: Theme::System,
             league: String::new(),
@@ -98,6 +104,6 @@ impl Settings {
         if let Some(dir) = file.parent() {
             fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        fs::write(file, text).map_err(|e| format!("Couldn't save settings: {e}"))
+        fs::write(file, text).map_err(|e| format!("Unable to save settings: {e}"))
     }
 }

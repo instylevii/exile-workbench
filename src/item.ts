@@ -14,6 +14,17 @@ export interface Modifier {
   tiers: number | null;
 }
 
+/** What every view shows about an item. */
+export interface ShownItem {
+  /** Its own name if it has one, then its type. */
+  name: string;
+  rarity: Rarity;
+  properties: [string, string][];
+  mods: Modifier[];
+  /** What was done to it, such as "Corrupted". */
+  marks: string[];
+}
+
 /** Creates an element. Text is never parsed as HTML: it comes from the clipboard. */
 export function el(tag: string, className = "", text = ""): HTMLElement {
   const node = document.createElement(tag);
@@ -37,7 +48,7 @@ export function itemTitle(name: string, prefix = "") {
 }
 
 /** One row of sections: item level, quality, then armour, DPS and so on. */
-export function propertyRow(properties: [string, string][]) {
+function propertyRow(properties: [string, string][]) {
   const row = el("div", "properties");
   for (const [name, value] of properties) {
     const section = keyWordText(name);
@@ -92,22 +103,26 @@ function modifierRange({ text, ranged }: Modifier) {
   return cell;
 }
 
-const groupNames: Record<Modifier["kind"], string> = {
-  rune: "Runes",
-  enchant: "Enchantments",
-  implicit: "Implicits",
-  prefix: "Prefixes",
-  suffix: "Suffixes",
-  unique: "Unique Modifiers",
-  other: "Modifiers",
+const kindNames: Record<Modifier["kind"], string> = {
+  rune: "Rune",
+  enchant: "Enchant",
+  implicit: "Implicit",
+  prefix: "Prefix",
+  suffix: "Suffix",
+  unique: "Unique",
+  other: "Other",
 };
 
-/** Modifiers in groups, with what they could have rolled and their tier on the right. */
-export function modifierTable(mods: Modifier[]) {
-  const table = el("div", "mods");
+/** What kind a modifier is, to the left of the first one of each kind. */
+export const kindCell = (kind: Modifier["kind"], last?: Modifier["kind"]) =>
+  kind === last ? el("div", "kind") : el("div", "kind first", kindNames[kind]);
+
+/** Modifiers by kind, with what they could have rolled and their tier on the right. */
+function modifierTable(mods: Modifier[]) {
+  const table = el("div", "mods by-kind");
   for (const [i, mod] of mods.entries()) {
     const last = mods[i - 1];
-    if (last?.kind !== mod.kind) table.append(el("div", "group", groupNames[mod.kind]));
+    table.append(kindCell(mod.kind, last?.kind));
     const tier = el("div", mod.tier === 1 ? "tier top" : "tier");
     // The lines of one modifier share its tier.
     if (mod.tier && (mod.part === null || last?.part !== mod.part)) {
@@ -119,9 +134,26 @@ export function modifierTable(mods: Modifier[]) {
     if (range.textContent || tier.textContent) {
       table.append(line, range, tier);
     } else {
-      line.className = "wide";
+      line.className = "rest";
       table.append(line);
     }
   }
   return table;
+}
+
+/** An item's properties, for under its name. */
+export const itemProperties = ({ properties }: ShownItem) => (properties.length ? [propertyRow(properties)] : []);
+
+/** An item's modifiers, then what was done to it. */
+export function itemModifiers({ mods, marks }: ShownItem) {
+  const rows = mods.length ? [modifierTable(mods)] : [];
+  if (marks.length) rows.push(el("div", "bad notes", marks.join(", ")));
+  return rows;
+}
+
+/** An item by itself. The Gear tab, History, the overlay and trade listings all use this. */
+export function itemCard(item: ShownItem, prefix = "") {
+  const card = el("article", `card item ${item.rarity}`);
+  card.append(itemTitle(item.name, prefix), ...itemProperties(item), ...itemModifiers(item));
+  return card;
 }

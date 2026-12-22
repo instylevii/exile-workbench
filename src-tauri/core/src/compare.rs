@@ -77,6 +77,8 @@ pub struct Report {
     pub rarity: Rarity,
     pub properties: Vec<(String, String)>,
     pub mods: Vec<Modifier>,
+    /// What was done to it, such as "Corrupted".
+    pub marks: Vec<&'static str>,
     pub slots: Vec<&'static str>,
     pub comparisons: Vec<Comparison>,
     pub lines: Vec<Line>,
@@ -228,7 +230,7 @@ pub fn report(
 
     if item.unidentified {
         verdict = Verdict::Unidentified;
-        lines.push(line("Identify it first to compare its stats.", Kind::Info));
+        lines.push(line("Identify the item to compare it.", Kind::Info));
     } else if item.slots.is_empty() {
         // Waystones, trial keys and similar: dangerous modifiers go first.
         let (danger, safe): (Vec<_>, Vec<_>) = item.other.iter().partition(|m| DANGER.is_match(m));
@@ -250,11 +252,11 @@ pub fn report(
         let best = comparisons.iter().map(|c| c.verdict).max();
         verdict = best.unwrap_or(Verdict::NothingToCompare);
         if unknown_damage {
-            let text = "Copy your weapon in game and click \"Set as\" to compare its damage.";
+            let text = "Copy your weapon and select \"Set as\" to compare damage.";
             lines.push(line(text, Kind::Muted));
         }
         if best.is_none() {
-            lines.push(line("No equipped item known for this slot.", Kind::Muted));
+            lines.push(line("No equipped item in this slot.", Kind::Muted));
         }
         if item.stat("Chaos res").is_none() && !item.slots[0].starts_with("weapon") {
             lines.push(line("No Chaos Resistance on this item", Kind::Warn));
@@ -275,6 +277,7 @@ pub fn report(
         } else {
             item.mods
         },
+        marks: item.extras.marks,
         slots: item.slots,
         comparisons,
         lines,

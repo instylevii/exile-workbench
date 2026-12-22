@@ -13,13 +13,14 @@ These rules are for every AI assistant. Change them here, not in tool-specific f
 | `src-tauri/core/src/estimate.rs`, `listing.rs` | Price checks: estimating a price, and reading the items in listings |
 | `src-tauri/core/src/market.rs` | Price checks: matching currency and uniques to poe.ninja's lists |
 | `src-tauri/src/prices.rs` | Price checks: searching the trade site within its limits |
+| `src-tauri/src/titlebar.rs` | The title bar's buttons and snap layouts |
 | `src-tauri/src/ninja.rs` | Price checks: going prices and exchange rates from poe.ninja |
 | `src-tauri/core/data/weapons.tsv` | Weapon damage by type, made by `scripts/weapons.mjs` |
 | `src-tauri/core/data/mods.tsv`, `bases.tsv`, `trade.tsv` | Modifier tiers, item types and trade site modifiers, made by `scripts/mods.mjs` |
 | `src-tauri/src/data.rs` | The only code that touches the data folder |
 | `src-tauri/src/import.rs` | Importing from import codes, and pobb.in and poe.ninja links |
 | `src-tauri/src/windows.rs` | Showing windows without taking focus from the game |
-| `src/` | Interface: `main.ts` (window), `popup.ts` (overlay), `report.ts`, `prices.ts` and `item.ts` (shared) |
+| `src/` | Interface: `main.ts` (window), `popup.ts` (overlay), `menu.ts` (tray menu), `report.ts`, `prices.ts` and `item.ts` (shared) |
 
 ## Data folder contract
 
@@ -31,7 +32,7 @@ By default this is `data` next to the app's settings. Users can choose their own
 
 The build is `imported-build.xml` next to the settings. When set, it replaces `character.md` and `notes/gear/`, except for:
 
-- slots changed with "Set as" since that build was imported
+- slots changed with "Set as" or in the Gear tab since that build was imported. One without a saved item is empty
 - a saved copy of the same weapon, because builds don't include weapon damage and ours is an estimate
 
 ## Names
@@ -45,6 +46,14 @@ Use one name for each thing, in the app, its messages and the docs:
 
 Use Title Case for headings, setting names, options, buttons and menu items. Use sentence case for sentences, such as notes and messages.
 
+## Interface text
+
+The README and other public docs use the same tone. Keep the README a general overview, and put details in `docs/guide.md`.
+
+- **Show the maintainer the exact wording first**, with the old wording next to it, and wait for approval before adding or changing any text users see: labels, helper text, placeholders, tooltips, messages and errors.
+- Write in a formal, neutral tone: "and" rather than "&", no contractions, chatty phrases or exclamation marks.
+- Less is more. Add helper text only for what the name and options don't already say, and keep it to one short, direct phrase. Most settings need none.
+
 ## Rules
 
 - **Follow [GGG's third-party rules](https://www.pathofexile.com/developer/docs#policy):** read the clipboard only, once per copy, and only while the game is the active window. The one other read is when the user right-clicks the Import Code box. While the overlay is open it may claim Esc and watch for clicks. Clicks on a price check stay in the overlay. Never block other clicks or any other key, except while the player types in the overlay. Never send input to the game, read its memory or automate play.
@@ -53,7 +62,7 @@ Use Title Case for headings, setting names, options, buttons and menu items. Use
 - New rules go in `core` with a test. Real item text makes the best test case.
 - Item text is untrusted: show it with `textContent`, never `innerHTML`.
 - Don't guess game numbers or item formats. Ask for a real copied item.
-- The app only goes online for updates (`updates.rs`), for prices once a league is chosen (`prices.rs`, which also lists the leagues when Settings opens, and `ninja.rs`, which gets each list it needs from poe.ninja's [public API](https://poe.ninja/docs/api) at most once an hour, only during a price check), and for a pobb.in or poe.ninja link the user just pasted (`import.rs`). Check a site's terms before adding it: Maxroll's don't allow automated downloads without permission. Never install an update without a click, and never fetch builds in the background.
+- The app only goes online for updates (`updates.rs`), for prices once a league is chosen (`prices.rs`, which also lists the leagues when Settings opens with Price Check on, and `ninja.rs`, which gets each list it needs from poe.ninja's [public API](https://poe.ninja/docs/api) at most once an hour, only during a price check), and for a pobb.in or poe.ninja link the user just pasted (`import.rs`). Check a site's terms before adding it: Maxroll's don't allow automated downloads without permission. Never install an update without a click, and never fetch builds in the background.
 - Credit code or data taken from other projects in `THIRD-PARTY.md`.
 - This repo is public: no real names, emails, PC paths, keys or personal builds in code, tests or commits.
 - Keep dependencies few, and ask before adding one.
@@ -66,11 +75,31 @@ Use Title Case for headings, setting names, options, buttons and menu items. Use
 
 To test without touching real settings, set `EXILE_WORKBENCH_CONFIG` to a scratch folder. Set `EXILE_WORKBENCH_ANY_WINDOW=1` to accept copies from any window, not just the game.
 
+## Commits
+
+Commit at natural points as the work goes, on the release branch (now `next-release`), once the tests for that change pass. Never merge into `main` until the maintainer says so.
+
+## Which tests to run
+
+Run only what the change needs. Everything runs before a release.
+
+| Change | Run |
+|---|---|
+| Wording, docs | `npm run build`, or `cargo check` if the text is in Rust. No tests |
+| Layout, styles | The same, and a look at the screen with Price Check off |
+| Rules, saved data, windows | The Rust tests that cover it: `cargo test --workspace` in `src-tauri` runs all of them, offline |
+| Price searches | Those, then a live search only if nothing offline can show that it works |
+| A release | All of the above, with a few live searches |
+
+Live searches count against the maintainer's own trade site limit. Say so before running any outside a release, use as few as possible, and never repeat them just to be sure.
+
 ## After a game patch
 
 Update Path of Building 2, run `node scripts/weapons.mjs "<PoB2 folder>"` and `node scripts/mods.mjs "<PoB2 folder>"`, and check the changes in `src-tauri/core/data/`.
 
 ## Releasing
+
+Run every test first, including the live ones (see "Which tests to run").
 
 Set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, add it to `CHANGELOG.md`, commit, then push a matching tag such as `v0.2.0`. GitHub builds the installer, signs it and publishes `latest.json`, which installed copies read.
 

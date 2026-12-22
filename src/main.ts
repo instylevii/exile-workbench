@@ -4,21 +4,20 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   el,
-  itemTitle,
-  modifierTable,
-  propertyRow,
+  itemCard,
   slotLabel,
   titleCase,
-  type Modifier,
-  type Rarity,
+  type ShownItem,
 } from "./item";
 import { hasPrice, pricePanel } from "./prices";
-import { reportCard, type Report } from "./report";
+import { plainCard, reportCard, type Report } from "./report";
 
 interface Settings {
   dataFolder: string | null;
   pobBuild: string | null;
   mode: "popup" | "both" | "window";
+  compare: boolean;
+  priceCheck: boolean;
   textSize: "small" | "medium" | "large";
   theme: "system" | "light" | "dark";
   league: string;
@@ -40,14 +39,15 @@ interface Status {
   version: string;
   update: string | null;
 }
-interface GearSlot {
+interface GearSlot extends Omit<ShownItem, "name"> {
   slot: string;
-  /** Its own name if it has one, then its type. */
+  /** Null if nothing is worn there. */
   name: string | null;
-  rarity: Rarity;
-  properties: [string, string][];
-  mods: Modifier[];
   estimated: boolean;
+  /** The build has an item for it, even if it isn't worn now. */
+  inBuild: boolean;
+  /** Flasks and charms only come from a build. */
+  canAdd: boolean;
 }
 
 const HISTORY_SIZE = 20;
@@ -62,6 +62,8 @@ const systemLight = matchMedia("(prefers-color-scheme: light)");
 const autostart = $<HTMLInputElement>("#autostart");
 const checkUpdates = $<HTMLInputElement>("#check-updates");
 const mode = $<HTMLSelectElement>("#mode");
+const compare = $<HTMLInputElement>("#compare");
+const prices = $<HTMLInputElement>("#price-check");
 const league = $<HTMLSelectElement>("#league");
 const lowestRoll = $<HTMLSelectElement>("#lowest-roll");
 const account = $<HTMLInputElement>("#account");
@@ -92,7 +94,7 @@ function showTab(name: string) {
   }
   say("");
   if (name === "gear") void attempt(loadGear);
-  if (name === "settings") void attempt(loadLeagues);
+  if (name === "settings" && settings?.priceCheck) void attempt(loadLeagues);
 }
 
 /** Selects the saved league. Adds it if the list isn't loaded, or no longer has it. */
@@ -107,27 +109,112 @@ function showLeague() {
 async function loadLeagues() {
   if (league.options.length > 2) return;
   const names = await invoke<string[]>("get_leagues");
-  league.replaceChildren(new Option("Off", ""), ...names.map((name) => new Option(name)));
+  league.replaceChildren(new Option("Choose a League", ""), ...names.map((name) => new Option(name)));
   showLeague();
 }
 
-function gearCard({ slot, name, rarity, properties, mods, estimated }: GearSlot) {
+/** The text of items removed since the app started, to put them back. */
+const removed = new Map<string, string>();
+
+function textButton(label: string, action: () => void) {
+  const button = el("button", "", label) as HTMLButtonElement;
+  button.type = "button";
+  button.addEventListener("click", action);
+  return button;
+}
+
+function iconButton(icon: string, label: string, action: () => void) {
+  const button = textButton(icon, action);
+  button.className = "icon";
+  button.title = label;
+  button.ariaLabel = label;
+  return button;
+}
+
+/** Changes a slot, then shows what is in it now. */
+const changeGear = (action: () => Promise<string>) =>
+  attempt(async () => {
+    const done = await action();
+    await loadGear();
+    say(done);
+  });
+
+/** A box in the slot's card to paste an item in. */
+function pasteItem(card: HTMLElement, slot: string) {
+  if (card.querySelector("form")) return;
+  const form = el("form", "paste") as HTMLFormElement;
+  const box = document.createElement("textarea");
+  box.rows = 6;
+  box.spellcheck = false;
+  box.placeholder = "Paste an item";
+  box.ariaLabel = `Item for ${titleCase(slotLabel(slot))}`;
+  const problem = el("div", "bad");
+  problem.setAttribute("role", "alert");
+  const save = el("button", "", "Save") as HTMLButtonElement;
+  save.disabled = true;
+  box.addEventListener("input", () => {
+    save.disabled = !box.value.trim();
+    problem.textContent = "";
+  });
+  const actions = el("div", "actions");
+  actions.append(save, textButton("Cancel", () => form.remove()));
+  form.append(box, problem, actions);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await invoke("equip", { slot, text: box.value.trim() });
+    } catch (error) {
+      problem.textContent = String(error);
+      return;
+    }
+    await changeGear(async () => `Saved as your ${slotLabel(slot)}.`);
+  });
+  card.append(form);
+  box.focus();
+}
+
+function emptyCard({ slot, inBuild, canAdd }: GearSlot) {
+  const card = el("article", "card");
+  const actions = el("div", "actions");
+  const old = removed.get(slot);
+  if (canAdd) actions.append(textButton("Add Item", () => pasteItem(card, slot)));
+  if (old) {
+    const undo = async () => {
+      await invoke("equip", { slot, text: old });
+      return `${titleCase(slotLabel(slot))} restored.`;
+    };
+    actions.append(textButton("Undo Remove", () => changeGear(undo)));
+  }
+  if (inBuild) {
+    const restore = async () => {
+      await invoke("use_build_item", { slot });
+      return `${titleCase(slotLabel(slot))} restored.`;
+    };
+    actions.append(textButton("Use Build's Item", () => changeGear(restore)));
+  }
+  card.append(el("strong", "title", titleCase(slotLabel(slot))), el("div", "muted", "Empty"), actions);
+  return card;
+}
+
+function gearCard(gearSlot: GearSlot) {
+  const { slot, name, properties, estimated, canAdd } = gearSlot;
   const slotName = titleCase(slotLabel(slot));
-  if (!name) {
-    const card = el("article", "card");
-    card.append(el("strong", "title", slotName), el("div", "muted", "Nothing saved"));
-    return card;
-  }
-  const card = el("article", `card item ${rarity}`);
-  card.append(itemTitle(name, `${slotName} - `));
-  if (properties.length) {
-    const named = properties.map(([property, value]): [string, string] => [
-      property === "DPS" && estimated ? "DPS (Estimated)" : property,
-      value,
-    ]);
-    card.append(propertyRow(named));
-  }
-  if (mods.length) card.append(modifierTable(mods));
+  if (!name) return emptyCard(gearSlot);
+  const remove = async () => {
+    const text = await invoke<string | null>("unequip", { slot });
+    if (text) removed.set(slot, text);
+    else removed.delete(slot);
+    return `Removed your ${slotLabel(slot)}.`;
+  };
+  const buttons = el("div", "corner");
+  if (canAdd) buttons.append(iconButton("\uE70F", `Change ${slotName}`, () => pasteItem(card, slot)));
+  buttons.append(iconButton("\uE74D", `Remove ${slotName}`, () => changeGear(remove)));
+  const named = properties.map(([property, value]): [string, string] => [
+    property === "DPS" && estimated ? "DPS (Estimated)" : property,
+    value,
+  ]);
+  const card = itemCard({ ...gearSlot, name, properties: named }, `${slotName} - `);
+  card.prepend(buttons);
   return card;
 }
 
@@ -141,7 +228,7 @@ function priceCheck(card: HTMLElement, report: Report) {
   if (!settings.league) {
     showTab("settings");
     league.focus();
-    say("Choose your league to check prices.");
+    say("Select a league to check prices.");
     return;
   }
   const old = card.querySelector(".prices");
@@ -151,11 +238,11 @@ function priceCheck(card: HTMLElement, report: Report) {
 
 function addReport(report: Report) {
   cards.querySelector(".empty")?.remove();
-  const card = reportCard(report);
+  const card = settings.compare ? reportCard(report) : plainCard(report);
+  const priced = settings.priceCheck && hasPrice(report);
   const actions = el("div", "actions");
   for (const slot of report.slots) {
     const button = el("button", "", `Set as ${titleCase(slotLabel(slot))}`);
-    button.title = "Save this as the item you're wearing in that slot";
     button.addEventListener("click", () =>
       attempt(async () => {
         await invoke("equip", { slot, text: report.text });
@@ -164,9 +251,8 @@ function addReport(report: Report) {
     );
     actions.append(button);
   }
-  if (hasPrice(report)) {
+  if (priced) {
     const button = el("button", "", "Price Check");
-    button.title = "See what it sells for";
     button.addEventListener("click", () => priceCheck(card, report));
     actions.append(button);
   }
@@ -175,13 +261,13 @@ function addReport(report: Report) {
   // The window has just come up to show this item.
   if (settings.mode !== "popup") showTab("history");
   // Without the overlay, this is where its price shows.
-  if (settings.mode === "window" && settings.league && hasPrice(report)) priceCheck(card, report);
+  if (settings.mode === "window" && settings.league && priced) priceCheck(card, report);
   while (cards.children.length > HISTORY_SIZE) cards.lastElementChild!.remove();
 }
 
 function describeBuild(status: Status) {
   const { pobBuild, swapped } = status.settings;
-  if (!pobBuild) return "None yet. Until you import one, only items you save with “Set as …” are compared.";
+  if (!pobBuild) return "None";
   if (status.buildError) return status.buildError;
   if (!status.buildSummary) return "Loading…";
   const date = new Date(status.buildSaved).toLocaleDateString(undefined, { dateStyle: "medium" });
@@ -198,9 +284,7 @@ function applyAppearance() {
 
 function showWatching(gameActive: boolean) {
   const watching = $("#watching");
-  watching.textContent = gameActive
-    ? "Ready. Hover over an item in PoE 2 and press Ctrl+C."
-    : "Waiting for PoE 2. Items are only read while it's the active window.";
+  watching.textContent = gameActive ? "Ready" : "Waiting for Path of Exile 2";
   watching.className = gameActive ? "good" : "muted";
 }
 
@@ -210,11 +294,10 @@ async function refresh() {
   applyAppearance();
   showWatching(status.gameActive);
   const folder = $("#folder");
-  folder.textContent = settings.dataFolder ?? "The app's own folder.";
+  folder.textContent = settings.dataFolder ?? "Default";
   if (!status.dataFolderOk) folder.textContent += " (missing)";
   folder.className = status.dataFolderOk ? "muted" : "bad";
   $("#own-folder").hidden = !settings.dataFolder;
-  if (!status.dataFolderOk) $<HTMLDetailsElement>("#advanced").open = true;
   const build = $("#build");
   build.textContent = describeBuild(status);
   build.className = status.buildError ? "bad" : "muted";
@@ -223,6 +306,10 @@ async function refresh() {
   textSize.value = settings.textSize;
   theme.value = settings.theme;
   mode.value = settings.mode;
+  compare.checked = settings.compare;
+  prices.checked = settings.priceCheck;
+  $("#nothing-on").hidden = settings.compare || settings.priceCheck;
+  for (const control of [league, lowestRoll, account]) control.disabled = !settings.priceCheck;
   checkUpdates.checked = settings.checkUpdates;
   showLeague();
   lowestRoll.value = settings.lowestRoll;
@@ -235,7 +322,8 @@ async function refresh() {
 
 async function save(change: Partial<Settings>) {
   try {
-    await invoke("save_settings", { settings: { ...settings, ...change } });
+    settings = { ...settings, ...change }; // so another change right after keeps this one
+    await invoke("save_settings", { settings });
     say("Settings saved.");
   } finally {
     await refresh(); // put the controls back if it was refused
@@ -246,6 +334,15 @@ for (const button of document.querySelectorAll<HTMLElement>("nav button")) {
   button.addEventListener("click", () => showTab(button.dataset.tab!));
 }
 mode.addEventListener("change", () => attempt(() => save({ mode: mode.value as Settings["mode"] })));
+compare.addEventListener("change", () => attempt(() => save({ compare: compare.checked })));
+prices.addEventListener("change", () =>
+  attempt(async () => {
+    await save({ priceCheck: prices.checked });
+    if (!settings.priceCheck) return;
+    if (!settings.league) say("Select a league.");
+    await loadLeagues();
+  }),
+);
 lowestRoll.addEventListener("change", () => attempt(() => save({ lowestRoll: lowestRoll.value })));
 account.addEventListener("change", () => attempt(() => save({ account: account.value.trim() })));
 league.addEventListener("change", () => attempt(() => save({ league: league.value })));
@@ -375,16 +472,46 @@ checkUpdates.addEventListener("change", () => attempt(() => save({ checkUpdates:
 install.addEventListener("click", () =>
   updateStep(install, "Downloading…", () => invoke("install_update")), // the app closes if this works
 );
-$("#show-licenses").addEventListener("click", () =>
+const showLicenses = $("#show-licenses");
+showLicenses.addEventListener("click", () =>
   attempt(async () => {
     const licenses = $("#licenses");
     if (!licenses.textContent) licenses.textContent = await (await fetch("/licenses.txt")).text();
     licenses.hidden = !licenses.hidden;
-    $("#show-licenses").textContent = licenses.hidden ? "Show" : "Hide";
+    showLicenses.ariaExpanded = String(!licenses.hidden);
+    if (!licenses.hidden) licenses.scrollIntoView();
   }),
 );
 
+// The title bar is part of the page. It follows Microsoft's guidance for custom ones.
+const pressTitle = (button: string) => void invoke("title_button", { button });
+for (const button of document.querySelectorAll<HTMLElement>("[data-press]")) {
+  button.addEventListener("click", () => pressTitle(button.dataset.press!));
+}
+// Like every window's icon: one click opens the window's menu, two close it.
+let iconClick = 0;
+$("#app-icon").addEventListener("click", ({ detail }) => {
+  clearTimeout(iconClick);
+  if (detail > 1) pressTitle("close");
+  else iconClick = setTimeout(() => pressTitle("menu"), 300);
+});
+const maximize = $('[data-press="maximize"]');
+async function placeMaximize() {
+  const { x, y, width, height } = maximize.getBoundingClientRect();
+  const maximized = await invoke<boolean>("place_maximize_button", { x, y, width, height });
+  maximize.textContent = maximized ? "\uE923" : "\uE922";
+  maximize.title = maximize.ariaLabel = maximized ? "Restore" : "Maximize";
+}
+addEventListener("resize", () => void placeMaximize());
+void placeMaximize();
+
 const self = getCurrentWebviewWindow();
+// An invisible window over the button gets the pointer instead, for snap layouts.
+void self.listen<string>("maximize-state", ({ payload }) => (maximize.dataset.state = payload));
+// The window's own focus: it can be in front without its page having the keyboard.
+void self.onFocusChanged(({ payload }) => {
+  document.body.classList.toggle("inactive", !payload);
+});
 void self.listen("check-updates", () => {
   showTab("settings");
   $("#update").scrollIntoView({ block: "center" });
@@ -403,9 +530,9 @@ void attempt(async () => {
   const status = await refresh();
   if (!status.dataFolderOk) {
     showTab("settings");
-    say("Your data folder is missing. Choose it again.", true);
+    say("Data folder not found.", true);
   } else if (status.isNew) {
     showTab("settings");
-    say("Welcome! Paste an import code or link to load your gear.");
+    say("Import a build to begin.");
   }
 });

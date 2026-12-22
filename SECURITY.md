@@ -1,14 +1,20 @@
 # Security
 
-Please don't open a public issue for a security problem. [Report it privately](https://github.com/instylevii/exile-workbench/security/advisories/new) instead.
+To report a security issue, [submit a private report](https://github.com/instylevii/exile-workbench/security/advisories/new). Do not open a public issue.
 
-Only the latest release gets fixes.
+Only the latest release receives security fixes.
 
-## What the app can access
+## What the App Can Access
 
-- **Clipboard:** read only after you copy something while PoE 2 is the active window, or when you right-click the **Import Code** box to paste.
-- **Keyboard and mouse:** only while the overlay is open, to close it or use its price check. The app checks Esc and the mouse buttons. If you click a box in the overlay to type a number, the overlay gets your key presses instead of PoE 2 until you're done. PoE 2 doesn't get Esc while the overlay is open. Nothing is recorded or sent.
-- **Files:** its own settings and saved gear and imported build, and the data folder if you choose one.
-- **Network:** GitHub, to check for and download updates (turn automatic checks off in **Settings**), and pobb.in or poe.ninja, to fetch a build when you import its link. Import codes are read on your PC. The trade site (pathofexile.com) sends the list of leagues when you open **Settings**. If you choose a league, price checks send it the stats of the item you copied, and ask poe.ninja for that league's price lists. poe.ninja only gets the league and which list, not your item. Your account name in **Settings** stays on your PC. Set the league to **Off** to stop them.
+- **Clipboard:** read only after you copy something while Path of Exile 2 is the active window, or when you right-click the **Import Code** box to paste.
+- **Keyboard and mouse:** used only while the overlay is open, to close it or operate its price check. The app checks for `Esc` and mouse clicks, and the game does not receive `Esc` during this time. When you select a box in the overlay, it receives keyboard input until you finish. Nothing is recorded or sent.
+- **Files:** the app's settings, saved gear and imported build, and the data folder if you choose one.
+- **Network:**
+  - **GitHub:** checks for and downloads updates. Automatic checks can be turned off in **Settings**.
+  - **pobb.in and poe.ninja:** fetch a build when you import its link. Import codes are read locally.
+  - **pathofexile.com:** provides the list of leagues when **Settings** is opened with **Price Check** on. Once a league is selected, price checks send the stats of the copied item.
+  - **poe.ninja:** provides price lists for the selected league. It does not receive the copied item.
 
-Updates are signed. The app refuses any update that doesn't match the public key in `src-tauri/tauri.conf.json`.
+Your account name is stored only on your PC. Turning off **Price Check** stops all price and league requests.
+
+Updates are signed. The app rejects any update that does not match the public key in `src-tauri/tauri.conf.json`.
