@@ -1,10 +1,10 @@
 // Runs the real app for a test, with its own settings and stand-ins for every website.
 
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test as base, chromium } from "@playwright/test";
 import { startSites } from "./sites.mjs";
 
@@ -13,16 +13,22 @@ export { expect } from "@playwright/test";
 const target = process.env.CARGO_TARGET_DIR ?? "src-tauri/target";
 const program = join(target, "debug", "exile-workbench.exe");
 
-/** Another program may have the clipboard open, so it tries a few times. */
-function powershell(command) {
-  const script = `$ErrorActionPreference='Stop'; Add-Type -A System.Windows.Forms; for($i=0;;$i++){try{${command};break}catch{if($i -gt 8){throw};Start-Sleep -m 200}}`;
-  return execFileSync("powershell", ["-NoProfile", "-STA", "-Command", script], { encoding: "utf8" }).trim();
+/** Text goes in as `input`, because a command can't be longer than 32,000 characters.
+ * Another program may have the clipboard open, so it tries a few times. */
+function powershell(command, input = "") {
+  const script = `$ErrorActionPreference='Stop'; $in=[Console]::In.ReadToEnd(); Add-Type -A System.Windows.Forms; for($i=0;;$i++){try{${command};break}catch{if($i -gt 8){throw};Start-Sleep -m 200}}`;
+  return execFileSync("powershell", ["-NoProfile", "-STA", "-Command", script], {
+    encoding: "utf8",
+    input,
+    maxBuffer: 256 * 1024 * 1024,
+  }).trim();
 }
 const readClipboard = () =>
   powershell("[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([Windows.Forms.Clipboard]::GetText()))");
 const writeClipboard = (base64) =>
   powershell(
-    `$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${base64}')); if($t){[Windows.Forms.Clipboard]::SetText($t)}else{[Windows.Forms.Clipboard]::Clear()}`,
+    `$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($in)); if($t){[Windows.Forms.Clipboard]::SetText($t)}else{[Windows.Forms.Clipboard]::Clear()}`,
+    base64,
   );
 /** Copies text the way the game does. */
 export const copy = (text) => writeClipboard(Buffer.from(text.replaceAll("\n", "\r\n")).toString("base64"));
@@ -67,8 +73,10 @@ async function connect(port) {
 }
 
 export const test = base.extend({
-  /** Settings to start with. Price checks are off unless a test chooses a league. */
+  /** Settings to start with. "{folder}" stands for the folder they are in. Price checks are off unless a test chooses a league. */
   settings: [{}, { option: true }],
+  /** Files to start with, next to the settings. */
+  files: [{}, { option: true }],
   /** Uses the real websites. Only for live tests. */
   live: [false, { option: true }],
 
@@ -88,11 +96,16 @@ export const test = base.extend({
     { scope: "worker", auto: true },
   ],
 
-  app: async ({ settings, live, sites }, use) => {
+  app: async ({ settings, files, live, sites }, use) => {
     if (!existsSync(program)) throw new Error(`Build the app first: npm run build:test (no ${program})`);
     const folder = mkdtempSync(join(tmpdir(), "exile-workbench-test-"));
     const file = join(folder, "settings.json");
-    writeFileSync(file, JSON.stringify({ mode: "popup", checkUpdates: false, ...settings }));
+    const text = JSON.stringify({ mode: "popup", checkUpdates: false, ...settings });
+    writeFileSync(file, text.replaceAll("{folder}", folder.replaceAll("\\", "/")));
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(folder, name)), { recursive: true });
+      writeFileSync(join(folder, name), text);
+    }
     const port = await freePort();
     const env = {
       ...process.env,
@@ -116,7 +129,7 @@ export const test = base.extend({
       const errors = [];
       for (const page of [main, overlay]) page.on("pageerror", (error) => errors.push(error));
       const tab = (name) => main.locator(`[data-tab=${name}]`).click();
-      await use({ main, overlay, tab, saved: () => JSON.parse(readFileSync(file, "utf8")) });
+      await use({ main, overlay, tab, folder, saved: () => JSON.parse(readFileSync(file, "utf8")) });
       await browser.close();
       if (errors.length) throw errors[0];
     } finally {
