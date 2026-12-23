@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Add several characters in **Settings** and switch between them. Each has its own build, gear and guides.
 - Your characters are now kept in `Exile Workbench` in Documents, unless you chose another folder. Open that folder in an AI assistant, such as Claude or Gemini, for help with your build. Add build guides to a character's `guides` folder for the assistant to use.
