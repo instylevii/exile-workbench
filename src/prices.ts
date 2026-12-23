@@ -2,7 +2,7 @@
 // Shown in the overlay and History.
 
 import { invoke } from "@tauri-apps/api/core";
-import { el, itemCard, keyWordText, kindCell, type Modifier, type ShownItem, titleCase } from "./item";
+import { el, itemCard, keyWordText, kindCell, type Modifier, type ShownItem, sectionHeading, titleCase } from "./item";
 import type { Report } from "./report";
 
 // Mirrors the Rust types in src-tauri/core/src/trade.rs, listing.rs and src-tauri/src/prices.rs.
@@ -97,11 +97,14 @@ function age(date: string) {
   return `${Math.floor(minutes / 60 / 24)}d ago`;
 }
 
+/** Without the "ago", for a column that says what it is. */
+const shortAge = (date: string) => age(date).replace(" ago", "").replace("Just now", "Now");
+
 const currencyName = (currency: string) => titleCase(currency.replaceAll("-", " "));
 const amountOnly = ({ amount }: Amount) => amount.toLocaleString(undefined, { maximumSignificantDigits: 6 });
 const amountText = (amount: Amount) => `${amountOnly(amount)} ${currencyName(amount.currency)}`;
 /** The same price in the other currencies. */
-const otherCurrencies = (prices: string[]) => el("div", "muted", prices.join("  ·  "));
+const otherCurrencies = (prices: string[]) => el("div", "", prices.join("  ·  "));
 
 /** Next to the row in the main window, on whichever side has more room. */
 const floating: Details = () => {
@@ -134,46 +137,96 @@ function detailsCard(listing: Listing) {
   return card;
 }
 
-function estimateRows(estimate: Prices["estimate"]) {
-  if (!estimate) return [];
-  const { prices, rough, ignored } = estimate;
-  const heading = el("div", "group");
-  heading.append(el("span", "", "Estimated Price"));
-  if (rough) heading.append(el("span", "warn", "Rough"));
-  const [main, ...others] = prices.map(([low, high]) =>
-    low.amount === high.amount ? amountText(low) : `${amountOnly(low)} - ${amountText(high)}`,
-  );
-  const rows = [heading, el("b", "estimate", main), otherCurrencies(others)];
-  const notes = [];
-  if (rough) notes.push("Low confidence");
-  if (ignored) notes.push(`${ignored} ${ignored === 1 ? "outlier" : "outliers"} excluded`);
-  if (notes.length) rows.push(el("div", "muted small", notes.join(", ")));
+/** The estimated price, then what it is based on. */
+function estimateRows({ total, estimate }: Prices, league: string) {
+  const answer = el("div");
+  const rows = [answer];
+  const notes = [`${total.toLocaleString()}${total >= MOST_COUNTED ? "+" : ""} found in ${league}`];
+  if (estimate) {
+    const { prices, rough, ignored } = estimate;
+    const [main, ...others] = prices.map(([low, high]) =>
+      low.amount === high.amount ? amountText(low) : `${amountOnly(low)} - ${amountText(high)}`,
+    );
+    answer.append(el("strong", "estimate", main));
+    if (rough) answer.append(" ", el("span", "badge warn", "Rough"));
+    if (others.length) rows.push(otherCurrencies(others));
+    if (ignored) notes.push(`${ignored} ${ignored === 1 ? "outlier" : "outliers"} excluded`);
+  } else {
+    answer.append(el("strong", "", total ? "No Estimate" : "No Results"));
+    if (!total) rows.push(el("div", "", "Try fewer filters."));
+  }
+  rows.push(el("div", "muted", notes.join(", ")));
   return rows;
 }
 
-function listingRows({ total, listings, estimate }: Prices, details: Details) {
-  if (!total) return [el("div", "muted", "No results. Try fewer filters.")];
-  const table = el("div", "listings");
+/** The lowest and highest, such as "81-82", or just one if they are the same. */
+const range = (low: string, high: string) => (low === high ? low : `${low}-${high}`);
+
+/** The cheapest listings. Those at the same price share a row, which opens when it is clicked. */
+function listingRows({ total, listings }: Prices, { details, resized }: Place) {
+  if (!total) return [];
+  const table = el("div", "table listings");
+  table.append(sectionHeading("Cheapest Listings", "Item Level", "Listed"));
   const shown = listings.slice(0, SHOWN);
   const cards = shown.map(detailsCard);
   const point = details(cards);
+  const label = (listing: Listing) =>
+    JSON.stringify([amountText(listing), listing.count, listing.mine, listing.tooCheap]);
+  const groups: { listing: Listing; card: HTMLElement }[][] = [];
   for (const [i, listing] of shown.entries()) {
-    const row = el("div", listing.tooCheap ? "listing off" : "listing");
-    row.tabIndex = 0;
+    const last = groups.at(-1);
+    if (last && label(last[0].listing) === label(listing)) last.push({ listing, card: cards[i] });
+    else groups.push([{ listing, card: cards[i] }]);
+  }
+
+  const row = (group: Listing[], card: HTMLElement) => {
+    const [listing] = group;
+    const node = el("div", listing.tooCheap ? "listing off" : "listing");
+    node.tabIndex = 0;
     const price = el("div");
     price.append(el("b", "", amountText(listing)));
     if (listing.count > 1) price.append(el("span", "muted", ` ×${listing.count}`));
+    if (group.length > 1) price.append(el("span", "muted", ` ${group.length} listings`));
     if (listing.mine) price.append(" ", el("span", "badge good", "You"));
     if (listing.tooCheap) price.append(" ", el("span", "badge", "Outlier"));
-    row.append(price, el("div", "range", `Item Level ${listing.itemLevel}`), el("div", "range", age(listing.listed)));
-    for (const type of ["mouseenter", "focus"]) row.addEventListener(type, () => point(cards[i], row));
-    for (const type of ["mouseleave", "blur"]) row.addEventListener(type, () => point(null, row));
-    table.append(row);
+    const levels = group.map(({ itemLevel }) => itemLevel);
+    const dates = group.map(({ listed }) => listed).sort();
+    node.append(
+      el("div", "kind"),
+      price,
+      el("div", "range", range(String(Math.min(...levels)), String(Math.max(...levels)))),
+      el("div", "range", range(shortAge(dates[dates.length - 1]), shortAge(dates[0]))),
+    );
+    for (const type of ["mouseenter", "focus"]) node.addEventListener(type, () => point(card, node));
+    for (const type of ["mouseleave", "blur"]) node.addEventListener(type, () => point(null, node));
+    return node;
+  };
+  for (const group of groups) {
+    const first = row(
+      group.map(({ listing }) => listing),
+      group[0].card,
+    );
+    table.append(first);
+    if (group.length === 1) continue;
+    const each = group.map(({ listing, card }) => row([listing], card));
+    for (const node of each) node.hidden = true;
+    first.setAttribute("role", "button");
+    first.ariaExpanded = "false";
+    const toggle = () => {
+      const open = first.ariaExpanded === "false";
+      first.ariaExpanded = String(open);
+      for (const node of each) node.hidden = !open;
+      resized();
+    };
+    first.addEventListener("click", toggle);
+    first.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      toggle();
+    });
+    table.append(...each);
   }
-  const heading = el("div", "group");
-  const found = `${total.toLocaleString()}${total >= MOST_COUNTED ? "+" : ""} found`;
-  heading.append(el("span", "", "Cheapest Listings"), el("span", "", found));
-  return [...estimateRows(estimate), heading, table];
+  return [table];
 }
 
 /** The tier of a filter's modifier, or of each one it adds up. */
@@ -212,11 +265,12 @@ function stepper(name: string, show: () => string, change: (direction: number) =
  * The going price on poe.ninja. Fills in when it arrives.
  * `showIn` shows it in the currency the listings use, so the two are easy to compare.
  */
-function goingPrice(report: Report, market: Market, place: Place) {
-  const section = el("div");
-  const heading = el("div", "group");
-  heading.append(el("span", "", "poe.ninja Price"));
-  section.append(heading, el("div", "muted", "Loading…"));
+function goingPrice(report: Report, market: Market, place: Place, league?: string) {
+  const section = el("div", league ? "answer" : "");
+  // By itself it is the answer, and says where it is from below.
+  const heading = league ? [] : [sectionHeading("poe.ninja Price")];
+  const source = league ? [el("div", "muted", `poe.ninja, ${league}`)] : [];
+  section.append(...heading, el("div", "", "Loading…"), ...source);
   let latest = 0;
   const answer = async (currency?: string) => {
     try {
@@ -225,19 +279,22 @@ function goingPrice(report: Report, market: Market, place: Place) {
       const { price, stack, change, listed } = going;
       const row = el("div");
       const [main, ...others] = price.map(amountText);
-      row.append(el("b", "estimate", main));
+      row.append(el("strong", league ? "estimate" : "", main));
       if (stack) row.append(el("span", "muted", " each"));
       const notes = [];
       if (change !== null && Math.abs(change) >= 1) {
         notes.push(`${change > 0 ? "Up" : "Down"} ${Math.round(Math.abs(change)).toLocaleString()}% this week`);
       }
       if (listed !== null) notes.push(`${listed.toLocaleString()} listed`);
-      const rows = [row, otherCurrencies(others)];
+      const rows = [row, ...(others.length ? [otherCurrencies(others)] : [])];
       if (stack) {
         const [total, ...rest] = stack.map(amountText);
-        rows.push(el("div", "", `Your stack of ${market.count.toLocaleString()}: ${total}`), otherCurrencies(rest));
+        rows.push(
+          el("div", "", `Your stack of ${market.count.toLocaleString()}: ${total}`),
+          ...(rest.length ? [otherCurrencies(rest)] : []),
+        );
       }
-      if (notes.length) rows.push(el("div", "muted small", `${notes.join(", ")}.`));
+      if (notes.length) rows.push(el("div", "muted", notes.join(", ")));
       return rows;
     } catch (error) {
       return [el("div", "bad", String(error))];
@@ -247,7 +304,7 @@ function goingPrice(report: Report, market: Market, place: Place) {
     const mine = ++latest;
     const rows = await answer(currency);
     if (mine !== latest) return; // asked again since
-    section.replaceChildren(heading, ...rows);
+    section.replaceChildren(...heading, ...rows, ...source);
     place.resized();
   };
   void showIn();
@@ -259,23 +316,17 @@ export const hasPrice = ({ search, market }: Report) => !!(search || market);
 
 /** What it is worth: from the trade site, poe.ninja or both. */
 export function pricePanel(report: Report, league: string, place: Place = inWindow) {
-  const going = report.market && goingPrice(report, report.market, place);
   if (!report.search) {
     const panel = el("section", "prices");
-    panel.append(priceHeading(league), ...(going ? [going.section] : []));
+    if (report.market) panel.append(goingPrice(report, report.market, place, league).section);
     return panel;
   }
+  const going = report.market && goingPrice(report, report.market, place);
   const panel = searchPanel(report, league, place, ({ estimate }) => {
     if (estimate) void going?.showIn(estimate.prices[0][0].currency);
   });
-  if (going) panel.querySelector(".results")!.before(going.section);
+  if (going) panel.querySelector(".answer")!.after(going.section);
   return panel;
-}
-
-function priceHeading(league: string) {
-  const heading = el("div", "group");
-  heading.append(el("span", "", "Price Check"), el("span", "", league));
-  return heading;
 }
 
 /** What to search for, and what it found. Searches straight away, then when asked to. */
@@ -286,9 +337,10 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
   const counted = () => filters.filter((filter) => filter.on && filter.counted).length;
 
   const panel = el("section", "prices");
-  const list = el("div", "filters");
-  const results = el("div", "results");
-  results.setAttribute("role", "status");
+  const answer = el("div", "answer");
+  answer.setAttribute("role", "status");
+  const list = el("div", "table filters");
+  const results = el("div");
   const searchButton = el("button", "", "Search") as HTMLButtonElement;
   const browserButton = el("button", "", "Open in Browser");
   const actions = el("div", "actions");
@@ -299,7 +351,7 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     const input = document.createElement("input");
     input.type = "text";
     input.inputMode = "decimal";
-    input.placeholder = only ? "Any" : end === "min" ? "Min" : "Max";
+    input.placeholder = "Any";
     input.setAttribute("aria-label", `${end === "min" ? "Minimum" : "Maximum"}: ${filter.text}`);
     if (only) input.title = "Minimum";
     else if (filter.tier) input.title = `Its tier rolls ${filter.tier[0]}-${filter.tier[1]}. Empty accepts any.`;
@@ -330,12 +382,14 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
       const { min, max } = filter;
       // The one just typed wins.
       if (min !== null && max !== null && min > max) filter[end === "min" ? "max" : "min"] = filter[end];
-      for (const other of input.parentElement!.querySelectorAll("input")) {
+      for (const other of list.querySelectorAll<HTMLInputElement>(`[data-filter="${input.dataset.filter}"]`)) {
         const value = filter[other.dataset.end as "min" | "max"];
         other.value = value === null ? "" : String(value);
       }
+      showChanged();
     });
     input.dataset.end = end;
+    input.dataset.filter = String(filters.indexOf(filter));
     return input;
   }
   // Moving to another box keeps the keyboard.
@@ -346,6 +400,12 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
       }
     }),
   );
+
+  /** The boxes to type in, each in its own column. */
+  const limits = (filter: Filter, only = false) => {
+    if (filter.value === null || !filter.on) return [el("div"), el("div")];
+    return [limit(filter, "min", only), only ? el("div") : limit(filter, "max")];
+  };
 
   function row(filter: Filter) {
     const box = document.createElement("input");
@@ -360,17 +420,15 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
         search.need = unique ? counted() : Math.max(1, Math.min(search.need, counted()));
       }
       drawFilters();
+      showChanged();
       place.resized();
     });
-    const limits = el("div", "limits");
-    if (filter.value !== null && filter.on) limits.append(limit(filter, "min"), limit(filter, "max"));
-    return [label, limits, tierCell(filter)];
+    return [label, ...limits(filter), tierCell(filter)];
   }
 
   /** Which listings to look at, for this search only. A click changes to the next. */
-  function listingsOption() {
-    const option = el("div");
-    const button = el("button", "") as HTMLButtonElement;
+  function listingsButton() {
+    const button = el("button", "on") as HTMLButtonElement;
     button.type = "button";
     const at = () => LISTINGS.findIndex(([id]) => id === search.listings);
     const show = () => {
@@ -381,58 +439,62 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     button.addEventListener("click", () => {
       search.listings = LISTINGS[(at() + 1) % LISTINGS.length][0];
       show();
+      showChanged();
       place.resized();
     });
-    option.append(button);
-    return option;
+    return button;
   }
 
-  /** Only finds items of the same rarity while it is pressed. Shows just the rarity, such as "Rare". */
-  function rarityButton(filter: Filter) {
-    const button = el("button", "", filter.text.replace("Rarity: ", "")) as HTMLButtonElement;
+  /** The item's rarity or base, such as "Rare". It has to be the same while it is pressed. */
+  function sameButton(filter: Filter) {
+    const button = el("button", "", filter.text.replace(/^(Rarity|Base): /, "")) as HTMLButtonElement;
     button.type = "button";
     button.setAttribute("aria-label", filter.text);
-    const show = () => {
-      button.ariaPressed = String(filter.on);
-      button.classList.toggle("off", !filter.on);
-    };
-    show();
+    button.ariaPressed = String(filter.on);
     button.addEventListener("click", () => {
       filter.on = !filter.on;
-      show();
+      button.ariaPressed = String(filter.on);
+      showChanged();
     });
     return button;
   }
 
   function drawFilters() {
     const options = el("div", "options");
-    options.append(listingsOption());
-    for (const filter of filters.filter((filter) => filter.option)) {
-      const option = el("div");
-      if (filter.value !== null) option.append(el("span", "", filter.text), limit(filter, "min", true));
-      else if (filter.text.startsWith("Base: ")) option.append(row(filter)[0]);
-      else if (filter.text.startsWith("Rarity: ")) option.append(rarityButton(filter));
-      else option.append(el("span", "bad", filter.text)); // such as Corrupted
-      options.append(option);
+    const about = filters.filter((filter) => filter.option);
+    for (const start of ["Rarity: ", "Base: "]) {
+      options.append(...about.filter((filter) => filter.text.startsWith(start)).map(sameButton));
     }
-    const total = (filter: Filter) => {
-      const limits = el("div", "limits");
-      limits.append(limit(filter, "min", true));
-      return [keyWordText(filter.text), limits, tierCell(filter)];
-    };
+    options.append(listingsButton());
+    const numbers = about.filter((filter) => filter.value !== null);
+    // Such as Corrupted.
+    const marks = about.filter((filter) => filter.value === null && !/^(Rarity|Base): /.test(filter.text));
+    options.append(...marks.map((filter) => el("span", "badge bad", filter.text)));
     // About the item, then its modifiers by kind, in the same order as the item's own card.
     const totals = filters.filter((filter) => !filter.option && !filter.counted);
-    list.replaceChildren(...[[options], ...totals.map(total)].flatMap((cells) => [el("div", "kind"), ...cells]));
-    list.firstElementChild!.textContent = "Item";
+    const total = (filter: Filter) => {
+      // "Quality 20%" has its number already.
+      const text = filter.text === "Item Level" ? `Item Level ${filter.value}` : filter.text;
+      return [el("div", "kind"), keyWordText(text), ...limits(filter, true), el("div")];
+    };
+    list.replaceChildren(
+      sectionHeading("Search For", "Min", "Max", "Tier"),
+      el("div", "kind first", "Item"),
+      options,
+      ...[...numbers, ...totals].flatMap(total),
+    );
     const mods = filters.filter((filter) => filter.counted);
     for (const [i, filter] of mods.entries()) list.append(kindCell(filter.kind, mods[i - 1]?.kind), ...row(filter));
     if (!unique && counted() > 1) {
       const needed = stepper(
         "modifiers needed",
         () => `${search.need} of ${counted()}`,
-        (direction) => (search.need = Math.max(1, Math.min(search.need + direction, counted()))),
+        (direction) => {
+          search.need = Math.max(1, Math.min(search.need + direction, counted()));
+          showChanged();
+        },
       );
-      list.append(el("div", "muted needed", "Modifiers Needed"), needed);
+      list.append(el("div", "kind first", "Needed"), el("div", "muted", "Modifiers an item must have"), needed);
     }
   }
 
@@ -444,33 +506,46 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
       listings: search.listings,
     },
   });
+  /** The search the results are for. */
+  let searched = "";
+  /** Makes Search stand out while the results are for something else. */
+  function showChanged() {
+    searchButton.classList.toggle("primary", JSON.stringify(request()) !== searched);
+  }
   function show(...nodes: HTMLElement[]) {
-    results.replaceChildren(...nodes);
+    answer.replaceChildren(...nodes);
+    results.replaceChildren();
     place.resized();
   }
+  const say = (text: string, kind = "") => show(el("div", kind, text), el("div", "muted", league));
   async function run(delay = 0) {
     if (searchButton.disabled) return;
     searchButton.disabled = true;
     place.details([]);
-    show(el("div", "muted notes", "Searching…"));
+    say("Searching…");
     await new Promise((resolve) => setTimeout(resolve, delay));
     if (!panel.isConnected) return; // another item has replaced it
     try {
-      const prices = await invoke<Prices>("check_price", request());
-      show(...listingRows(prices, place.details));
+      const choice = request();
+      searched = JSON.stringify(choice);
+      showChanged();
+      const prices = await invoke<Prices>("check_price", choice);
+      show(...estimateRows(prices, league));
+      results.replaceChildren(...listingRows(prices, place));
+      place.resized();
       found(prices);
     } catch (error) {
-      show(el("div", "bad notes", String(error)));
+      say(String(error), "bad");
     }
     searchButton.disabled = false;
   }
   searchButton.addEventListener("click", () => void run());
   browserButton.addEventListener("click", () =>
-    invoke("open_trade_site", request()).catch((error) => show(el("div", "bad notes", String(error)))),
+    invoke("open_trade_site", request()).catch((error) => say(String(error), "bad")),
   );
 
   drawFilters();
-  panel.append(priceHeading(league), list, actions, results);
+  panel.append(answer, list, actions, results);
   void run(SETTLE);
   return panel;
 }

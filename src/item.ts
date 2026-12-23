@@ -42,20 +42,29 @@ export const splitName = (name: string) => name.split(/, (?=[^,]*$)/);
 /** The item's name, with its type on a second line. */
 export function itemTitle(name: string, prefix = "") {
   const [title, type] = splitName(name);
-  const heading = el("strong", "title", prefix + title);
-  if (type) heading.append(el("div", "", type));
+  const heading = el("div", "title", prefix + title);
+  if (type) heading.append(el("div", "type", type));
   return heading;
 }
 
-/** One row of sections: item level, quality, then armour, DPS and so on. */
-function propertyRow(properties: [string, string][]) {
-  const row = el("div", "properties");
+/** The heading of a section, with what its columns on the right are. */
+export function sectionHeading(text: string | HTMLElement, ...columns: string[]) {
+  const heading = el("div", "group");
+  heading.append(text instanceof HTMLElement ? text : el("div", "", text));
+  for (const column of columns) heading.append(el("div", "column", column));
+  return heading;
+}
+
+/** Item level, quality, armour and so on, then what was done to it, on the first row of its modifiers. */
+function propertyList(properties: [string, string][], marks: string[]) {
+  const list = el("div", "rest properties");
   for (const [name, value] of properties) {
-    const section = keyWordText(name);
-    section.append(el("b", "", value));
-    row.append(section);
+    const property = keyWordText(name);
+    property.append(" ", el("b", "", value));
+    list.append(property);
   }
-  return row;
+  list.append(...marks.map((mark) => el("span", "badge bad", mark)));
+  return list;
 }
 
 /** Key words that stand out in a modifier. The colours are in style.css. */
@@ -87,7 +96,7 @@ export function keyWordText(text: string, className = "") {
 
 function modifierText({ text, fractured }: Modifier) {
   const line = keyWordText(text);
-  if (fractured) line.append(" ", el("span", "fractured", "Fractured"));
+  if (fractured) line.append(" ", el("span", "badge fractured", "Fractured"));
   return line;
 }
 
@@ -118,8 +127,12 @@ export const kindCell = (kind: Modifier["kind"], last?: Modifier["kind"]) =>
   kind === last ? el("div", "kind") : el("div", "kind first", kindNames[kind]);
 
 /** Modifiers by kind, with what they could have rolled and their tier on the right. */
-function modifierTable(mods: Modifier[]) {
-  const table = el("div", "mods by-kind");
+function modifierTable({ mods, properties, marks }: ShownItem) {
+  const table = el("div", "table by-kind");
+  if (mods.length) table.append(sectionHeading("Modifiers", "Range", "Tier"));
+  if (properties.length || marks.length) {
+    table.append(el("div", "kind first", "Item"), propertyList(properties, marks));
+  }
   for (const [i, mod] of mods.entries()) {
     const last = mods[i - 1];
     table.append(kindCell(mod.kind, last?.kind));
@@ -141,19 +154,15 @@ function modifierTable(mods: Modifier[]) {
   return table;
 }
 
-/** An item's properties, for under its name. */
-export const itemProperties = ({ properties }: ShownItem) => (properties.length ? [propertyRow(properties)] : []);
-
-/** An item's modifiers, then what was done to it. */
-export function itemModifiers({ mods, marks }: ShownItem) {
-  const rows = mods.length ? [modifierTable(mods)] : [];
-  if (marks.length) rows.push(el("div", "bad notes", marks.join(", ")));
-  return rows;
-}
+/** What an item is and its modifiers. */
+export const itemDetails = (item: ShownItem) => {
+  const table = modifierTable(item);
+  return table.children.length ? [table] : [];
+};
 
 /** An item by itself. The Gear tab, History, the overlay and trade listings all use this. */
 export function itemCard(item: ShownItem, prefix = "") {
   const card = el("article", `card item ${item.rarity}`);
-  card.append(itemTitle(item.name, prefix), ...itemProperties(item), ...itemModifiers(item));
+  card.append(itemTitle(item.name, prefix), ...itemDetails(item));
   return card;
 }

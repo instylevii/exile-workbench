@@ -75,6 +75,18 @@ The README and other public docs use the same tone. Keep the README a general ov
 - Write in a formal, neutral tone: "and" rather than "&", no contractions, chatty phrases or exclamation marks.
 - Less is more. Add helper text only for what the name and options don't already say, and keep it to one short, direct phrase. Most settings need none.
 
+## Design patterns
+
+Use these everywhere, so the overlay, History, Gear and Settings look like one app:
+
+- **Answer first:** a panel starts with its verdict or price in large text (`.answer`), then why, then the details in grey.
+- **One set of columns:** tables use `.table`: kind, name, numbers, then tier or change. Headings come from `sectionHeading`, which names the number columns. A minimum is always under Min.
+- **On or off:** a switch in Settings, where changes apply at once. In a price check, buttons for the item (blue outline when on) and checkboxes for modifiers.
+- **Badges** (`.badge`) for states such as Corrupted, Fractured or Outlier.
+- **Grey, never faded:** use `--muted` for what is off. Text keeps a contrast of 4.5:1, and is at least 12px, or 14px in semibold.
+- **Colour is never the only sign:** pair it with a word, a heading or ⚠.
+- Semibold, not bold. Do not confirm a setting that was changed: the control shows it.
+
 ## Rules
 
 - **Follow [GGG's third-party rules](https://www.pathofexile.com/developer/docs#policy):** read the clipboard only, once per copy, and only while the game is the active window. The one other read is when the user right-clicks the Import Code box. While the overlay is open it may claim Esc and watch for clicks. Clicks on a price check stay in the overlay. Never block other clicks or any other key, except while the player types in the overlay. Never send input to the game, read its memory or automate play.

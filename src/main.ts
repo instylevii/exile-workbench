@@ -197,7 +197,7 @@ function emptyCard({ slot, inBuild, canAdd }: GearSlot) {
     };
     actions.append(textButton("Use Build's Item", () => changeGear(restore)));
   }
-  card.append(el("strong", "title", titleCase(slotLabel(slot))), el("div", "muted", "Empty"), actions);
+  card.append(el("div", "title", titleCase(slotLabel(slot))), el("div", "muted", "Empty"), actions);
   return card;
 }
 
@@ -356,7 +356,7 @@ async function save(change: Partial<Settings>) {
   try {
     settings = { ...settings, ...change }; // so another change right after keeps this one
     await invoke("save_settings", { settings });
-    say("Settings saved.");
+    say(""); // the control shows the change
   } finally {
     await refresh(); // put the controls back if it was refused
   }
@@ -385,7 +385,7 @@ systemLight.addEventListener("change", applyAppearance);
 autostart.addEventListener("change", () =>
   attempt(async () => {
     await (autostart.checked ? enable() : disable());
-    say("Settings saved.");
+    say("");
   }),
 );
 $("#choose-folder").addEventListener("click", () =>
@@ -394,7 +394,7 @@ $("#choose-folder").addEventListener("click", () =>
     if (!folder) return;
     await invoke("choose_folder", { folder });
     await refresh();
-    say("Settings saved.");
+    say("");
   }),
 );
 

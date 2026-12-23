@@ -15,7 +15,7 @@
 | Review recent items             | Open **History**, which keeps the last 20 items until the app exits                         |
 | Update equipped gear            | Copy the item in game, then select **Set as …** in **History**                              |
 | Add, change or remove an item   | Open **Gear**                                                                               |
-| Choose what is shown, and where | **Settings** → **Item Results**                                                             |
+| Choose what is shown, and where | **Settings** → **Item Results** and **Price Checks**                                        |
 | Install an update               | **Settings** → **Startup and Updates**. A green dot on **Settings** indicates a new version |
 | Exit the app                    | Right-click the tray icon and select **Exit**. Closing the window keeps the app in the tray |
 
@@ -47,6 +47,8 @@ To rename or delete a character, rename or delete its folder in the data folder.
 | Risky     | Loses chaos resistance, may uncap an elemental resistance, or has a dangerous map or trial modifier |
 | Skip      | Scored stats only decrease                                                                          |
 
+The overlay gives the reason for **Risky** below the verdict, then lists what is worse and what is better. **Capped** lists elemental resistances that change but stay at their cap.
+
 **Scored stats:** resistances, life, mana, energy shield, armour, evasion, spirit, attributes, movement speed and weapon DPS. Other modifiers are shown but do not affect the verdict.
 
 **Weapon damage:** builds do not include it, so the app estimates it from the weapon's type, quality and modifiers. Differences under 3% are ignored. For exact values, copy the weapon in game and select **Set as …**.
@@ -68,12 +70,13 @@ Unique items also show a poe.ninja price, which does not account for rolls.
 
 ### Adjust a Search
 
-- **Modifiers:** select a modifier to include or exclude it. When four or more are included, **Modifiers Needed** sets how many an item must have.
+- **Modifiers:** select a modifier to include or exclude it. When two or more are included, **Needed** sets how many an item must have.
 - **Values:** select a box, enter a number and press `Enter`. An empty box accepts any value. The overlay receives keyboard input until you finish.
-- **Base:** include it when the item type itself is valuable. Included by default for normal items.
+- **Item type**, such as **Sapphire Ring:** select it when the type itself is valuable. On by default for normal items.
 - **Normal**, **Magic** or **Rare:** the item's own rarity. On by default, to find only items of the same rarity. Select it to find any rarity except unique, then select **Search**.
 - **Instant Buyout:** select it to change between instant buyout, in-person and both, then select **Search**. This applies to the current search only. The default is in **Settings**.
 - **Corrupted, mirrored, sanctified and fractured items:** excluded, unless the copied item is one. Corrupted, mirrored and sanctified items are compared only with others of the same kind.
+- **Search:** highlighted when the search has changed since the results were found.
 - **Lowest Roll:** sets the default minimum values, in **Settings**.
 
 Elemental resistances are combined into one total. Armour, evasion, energy shield and DPS are compared at 20% quality, as on the trade site, unless the item is corrupted.
@@ -82,7 +85,7 @@ Elemental resistances are combined into one total. Armour, evasion, energy shiel
 
 The **estimated price** is based on the 20 cheapest listings. It counts each seller once, and excludes your own listings and outliers priced far below the rest. **Rough** indicates few listings or widely varying prices. Listings show asking prices, not completed sales.
 
-Point to a listing to view the full item, or select **Open in Browser** to continue on the trade site. The trade site limits how often searches can be made, and the app indicates when to wait.
+Listings at the same price share a row. Select it to show each one. Point to a listing to view the full item, or select **Open in Browser** to continue on the trade site. The trade site limits how often searches can be made, and the app indicates when to wait.
 
 ## Data Folder
 

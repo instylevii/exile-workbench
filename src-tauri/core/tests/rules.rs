@@ -92,6 +92,39 @@ fn losing_chaos_resistance_is_risky() {
 }
 
 #[test]
+fn a_risky_item_says_why() {
+    let totals =
+        "| Fire res | 79% |\n| Cold res | Capped |\n| Lightning res | 111% |\n| Chaos res | 19% |";
+    let old = ring(&[
+        "+50% to Fire Resistance",
+        "+7% to Cold Resistance",
+        "+42% to Lightning Resistance",
+        "+19% to Chaos Resistance",
+    ]);
+    let reasons = |totals: &str| {
+        let new = ring(&["+40 to maximum Life"]);
+        let resistances = Resistances::from_markdown(totals);
+        let r = report(&new, &resistances, |slot| {
+            (slot == "ring-1").then(|| parse_item(&old).unwrap())
+        })
+        .unwrap();
+        // The loss has its own row, so there is no second warning.
+        assert!(r.lines.is_empty());
+        r.comparisons[0].reasons.clone()
+    };
+    assert_eq!(
+        reasons(totals),
+        [
+            "Lowers Chaos Resistance to 0%",
+            "Uncaps Fire and Lightning Resistance",
+            "May uncap Cold Resistance"
+        ]
+    );
+    // It wasn't capped before.
+    assert!(reasons(&totals.replace("79%", "60%")).contains(&"Lowers Fire Resistance".to_string()));
+}
+
+#[test]
 fn elemental_losses_that_may_uncap_are_risky() {
     // Fire is only known as "Capped"; lightning would go from 80% to 70%.
     let life = "+38 to maximum Life";

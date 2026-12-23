@@ -12,6 +12,11 @@
 - Price checks on normal items start with their implicits, such as a belt's charm slots.
 - Price checks leave out corrupted, mirrored, sanctified and fractured items, unless yours is one.
 - Price checks only look at items of the same rarity, so magic items no longer lower the price of a normal one. Click the item's rarity, such as **Rare**, to include the others. Normal items also start with their exact base.
+- The overlay has a new layout. The verdict or the estimated price comes first, and both panels use the same columns.
+- Comparisons say why an item is **Risky**, and list what is worse and what is better. Resistances that stay capped share one line.
+- **Search** is highlighted when you change a price check, until the results match it. Listings at the same price share a row: click it to see each one.
+- Text is easier to read: the overlay is no longer see-through, options that are off are no longer faded, and the smallest text is larger.
+- **Settings** uses switches, and changes no longer show a message that moves the page. **Price Check** is now under **Price Checks**.
 - Windows now shows InstyleVII as the publisher in **Startup apps**, **Installed apps** and Task Manager, instead of "github".
 
 ## 0.3.0

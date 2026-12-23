@@ -1,5 +1,5 @@
 import { copy, expect, test } from "./app.mjs";
-import { currency, normalBelt, ring } from "./items.mjs";
+import { boots, currency, normalBelt, ring } from "./items.mjs";
 
 test.use({ settings: { league: "Test League", account: "Me#1234" } });
 
@@ -17,6 +17,19 @@ test("copying an item shows its price", async ({ app: { overlay }, sites }) => {
   copy(ring);
   await expect(prices.locator(".estimate")).toBeVisible();
   expect(sites.searches()).toBe(1);
+});
+
+test("listings at the same price share a row until it is clicked", async ({ app: { overlay }, sites }) => {
+  sites.answers.amounts = [1, 20, 21, 21, 21, 25, 26, 27, 28, 30];
+  copy(ring);
+  const rows = overlay.locator(".listing:visible");
+  const shared = overlay.locator(".listing[role=button]");
+  await expect(shared).toHaveText(/21 Exalted 3 listings/);
+  await expect(rows).toHaveCount(8);
+  await shared.click();
+  await expect(rows).toHaveCount(11);
+  await shared.click();
+  await expect(rows).toHaveCount(8);
 });
 
 test("a listing shows its item like every other view", async ({ app: { overlay } }) => {
@@ -41,6 +54,42 @@ test("a normal item is only compared with normal ones", async ({ app: { overlay 
   const rarity = (query) => query.filters.type_filters.filters.rarity.option;
   expect(sites.queries.map(rarity)).toEqual(["normal", "nonunique"]);
   expect(sites.queries[0].type).toBe("Heavy Belt");
+});
+
+test("both panels have the same columns", async ({ app: { overlay } }) => {
+  copy(boots);
+  await expect(overlay.locator(".estimate")).toBeVisible();
+  // How far each is from the edges of its own panel.
+  const place = (selector) =>
+    overlay
+      .locator(selector)
+      .first()
+      .evaluate((node) => {
+        const [own, panel] = [node, node.closest(".card")].map((each) => each.getBoundingClientRect());
+        return [own.left - panel.left, panel.right - own.right].map(Math.round);
+      });
+  expect((await place(".filters .options"))[0]).toBe((await place(".by-kind .properties"))[0]);
+  expect((await place(".filters .tier"))[1]).toBe((await place(".by-kind .tier"))[1]);
+  // A minimum is always under "Min", with or without a maximum.
+  const [heading] = await place(".filters .column");
+  expect((await place('[aria-label="Minimum: Item Level"]'))[0]).toBe(heading);
+  expect((await place('[aria-label="Minimum: +148 to maximum Life"]'))[0]).toBe(heading);
+});
+
+test("Search stands out until the results are for what is chosen", async ({ app: { overlay } }) => {
+  copy(ring);
+  await expect(overlay.locator(".estimate")).toBeVisible();
+  const search = overlay.getByRole("button", { name: "Search", exact: true });
+  await expect(search).not.toHaveClass(/primary/);
+  const rarity = overlay.getByRole("button", { name: "Rarity: Rare" });
+  await rarity.click();
+  await expect(search).toHaveClass(/primary/);
+  await rarity.click();
+  await expect(search).not.toHaveClass(/primary/);
+  await rarity.click();
+  await search.click();
+  await expect(overlay.locator(".estimate")).toBeVisible();
+  await expect(search).not.toHaveClass(/primary/);
 });
 
 test("the listings can be changed for one search", async ({ app: { overlay, saved }, sites }) => {

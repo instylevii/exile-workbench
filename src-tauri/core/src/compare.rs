@@ -65,6 +65,8 @@ pub struct Comparison {
     pub name: String,
     pub rarity: Rarity,
     pub verdict: Verdict,
+    /// Why it is risky, such as "Uncaps Fire Resistance".
+    pub reasons: Vec<String>,
     pub changes: Vec<Change>,
     /// Modifiers on the worn item only, that have no effect on the verdict.
     pub lost: Vec<String>,
@@ -102,6 +104,41 @@ fn suffix(stat: &str) -> &'static str {
     }
 }
 
+/// "Fire", "Fire and Cold" or "Fire, Cold and Lightning".
+fn list(names: &[&str]) -> String {
+    match names {
+        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+        _ => names.concat(),
+    }
+}
+
+/// What makes an item risky: the resistances it would lower too far.
+fn reasons(lost: &[(&str, Resistance, f64)]) -> Vec<String> {
+    let mut reasons = vec![];
+    if let Some((_, total, diff)) = lost.iter().find(|(element, ..)| *element == "Chaos") {
+        reasons.push(match total {
+            Resistance::Total(t) => format!("Lowers Chaos Resistance to {}%", t + diff),
+            _ => "Lowers Chaos Resistance".to_string(),
+        });
+    }
+    let was_capped = |total: &Resistance| match total {
+        Resistance::Total(t) if *t >= ELEMENTAL_CAP => "Uncaps",
+        Resistance::Total(_) => "Lowers",
+        _ => "May uncap",
+    };
+    for what in ["Uncaps", "May uncap", "Lowers"] {
+        let elements: Vec<_> = lost
+            .iter()
+            .filter(|(element, total, _)| *element != "Chaos" && was_capped(total) == what)
+            .map(|(element, ..)| *element)
+            .collect();
+        if !elements.is_empty() {
+            reasons.push(format!("{what} {} Resistance", list(&elements)));
+        }
+    }
+    reasons
+}
+
 fn compare(
     slot: &'static str,
     new: &Item,
@@ -111,6 +148,7 @@ fn compare(
     let mut changes = vec![];
     let (mut gains, mut losses, mut risks) = (0, 0, 0);
     let mut unknown_damage = false;
+    let mut lost_resistances = vec![];
 
     let mut stats: Vec<&str> = vec![];
     for (name, _) in new.stats.iter().chain(&old.stats) {
@@ -173,6 +211,9 @@ fn compare(
                     _ => {}
                 }
             }
+            if kind == Kind::Warn {
+                lost_resistances.push((element, total, diff));
+            }
         }
 
         match kind {
@@ -210,6 +251,7 @@ fn compare(
         name: old.name.clone(),
         rarity: old.rarity,
         verdict,
+        reasons: reasons(&lost_resistances),
         changes,
         lost: lost.cloned().collect(),
     };
@@ -255,10 +297,13 @@ pub fn report(
             let text = "Copy your weapon and select \"Set as\" to compare damage.";
             lines.push(line(text, Kind::Muted));
         }
-        if best.is_none() {
-            lines.push(line("No equipped item in this slot.", Kind::Muted));
-        }
-        if item.stat("Chaos res").is_none() && !item.slots[0].starts_with("weapon") {
+        // Losing chaos resistance already has a row of its own.
+        let compared = comparisons
+            .iter()
+            .flat_map(|c| &c.changes)
+            .any(|change| change.stat == "Chaos Resistance");
+        let weapon = item.slots[0].starts_with("weapon");
+        if item.stat("Chaos res").is_none() && !weapon && !compared {
             lines.push(line("No Chaos Resistance on this item", Kind::Warn));
         }
     }

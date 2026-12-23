@@ -37,6 +37,18 @@ test("an item is compared with what is worn", async ({ app: { main, overlay, tab
   await expect(overlay.locator(".card")).toContainText("Compared With Ring 1 - Test Loop");
 });
 
+test("a risky item says why", async ({ app: { main, overlay, tab } }) => {
+  copy(`${ring}\n+20% to Chaos Resistance`);
+  await tab("history");
+  await main.getByRole("button", { name: "Set as Ring 1" }).click();
+  copy(ring.replace("+92", "+99"));
+  const answer = overlay.locator(".report .answer");
+  await expect(answer).toContainText("Risky 1 better, 1 worse");
+  await expect(answer).toContainText("Lowers Chaos Resistance");
+  // The row for it is enough.
+  await expect(overlay.locator(".report")).not.toContainText("No Chaos Resistance on this item");
+});
+
 test("gear can be pasted in, removed and restored", async ({ app: { main, tab } }) => {
   await tab("gear");
   const card = main.locator("#gear .card", { hasText: "Ring 1" });
