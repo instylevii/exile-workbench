@@ -748,6 +748,13 @@ h2 {
   height: 1rem;
   margin: 0.2rem 0 0;
 }
+/* The other lines of a modifier, under its first one. */
+.joined {
+  padding-left: 14px;
+}
+.filters .joined {
+  padding-left: calc(1rem + 8px);
+}
 /* Grey instead of faded, so it stays easy to read. */
 .prices .off,
 .prices .off * {
@@ -769,6 +776,21 @@ h2 {
 .filters input.off {
   border-color: transparent;
   background: none;
+}
+/* A few short values on a line, each with its box. */
+.values {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 2 / -1;
+  gap: 3px 14px;
+}
+.values > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.filters .values input[type="text"] {
+  width: 3rem;
 }
 .stepper {
   display: grid;

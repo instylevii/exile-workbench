@@ -65,3 +65,28 @@ Heavy Belt
 Item Level: 80
 --------
 25% increased Stun Threshold (implicit)`;
+
+/** Copied with modifier details on. The second prefix has three lines. */
+export const hybrid = `Item Class: Body Armours
+Rarity: Rare
+Viper Carapace
+Tournament Mail
+--------
+Armour: 632 (augmented)
+Evasion Rating: 576 (augmented)
+--------
+Item Level: 81
+--------
+{ Implicit Modifier — Resistance }
++20(20-25)% to Lightning Resistance
+--------
+{ Prefix Modifier "First" (Tier: 1) — Life }
++236(225-250) to maximum Life
+{ Prefix Modifier "Second" (Tier: 1) — Defences }
++43(42-52) to Armour
++40(40-50) to Evasion Rating
+39(39-42)% increased Armour and Evasion
+{ Prefix Modifier "Third" (Tier: 5) — Defences }
+61(56-67)% increased Armour and Evasion
+{ Suffix Modifier "of Test" (Tier: 3) — Defences }
++34(32-37)% of Armour also applies to Elemental Damage`;

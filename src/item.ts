@@ -136,9 +136,10 @@ function modifierTable({ mods, properties, marks }: ShownItem) {
   for (const [i, mod] of mods.entries()) {
     const last = mods[i - 1];
     table.append(kindCell(mod.kind, last?.kind));
+    const joined = mod.part !== null && last?.part === mod.part;
     const tier = el("div", mod.tier === 1 ? "tier top" : "tier");
     // The lines of one modifier share its tier.
-    if (mod.tier && (mod.part === null || last?.part !== mod.part)) {
+    if (mod.tier && !joined) {
       tier.textContent = `T${mod.tier}`;
       tier.title = mod.tiers ? `Tier ${mod.tier} of ${mod.tiers}. Tier 1 is the best.` : "Tier 1 is the best.";
     }
@@ -150,6 +151,8 @@ function modifierTable({ mods, properties, marks }: ShownItem) {
       line.className = "rest";
       table.append(line);
     }
+    // Set in a little, under the first line of the same modifier.
+    if (joined) line.classList.add("joined");
   }
   return table;
 }

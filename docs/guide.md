@@ -71,7 +71,7 @@ Unique items also show a poe.ninja price, which does not account for rolls.
 ### Adjust a Search
 
 - **Item level, quality, sockets, armour, evasion, energy shield, DPS and modifiers:** select one to include or exclude it. Its value stays filled in either way. Armour, evasion and energy shield start excluded, and so do the modifiers that are part of them or of the DPS.
-- **Needed:** sets how many of the included modifiers an item must have. Shown when there are two or more.
+- **Needed:** sets how many of the included modifiers an item must have. Armour, evasion, energy shield and DPS, and the modifiers that are part of them, are always required while included. Shown when there are two or more.
 - **Values:** select a box, enter a number and press `Enter`. An empty box accepts any value. The overlay receives keyboard input until you finish.
 - **Item type**, such as **Sapphire Ring:** select it when the type itself is valuable. On by default for normal items.
 - **Normal**, **Magic** or **Rare:** the item's own rarity. On by default, to find only items of the same rarity. Select it to find any rarity except unique, then select **Search**.
@@ -80,7 +80,7 @@ Unique items also show a poe.ninja price, which does not account for rolls.
 - **Search:** highlighted when the search has changed since the results were found.
 - **Lowest Roll:** sets the default minimum values, in **Settings**.
 
-Elemental resistances are combined into one total. Armour, evasion, energy shield and DPS are compared at 20% quality, as on the trade site, unless the item is corrupted.
+Elemental resistances are combined into one total. The trade site compares armour, evasion, energy shield and DPS at 20% quality, so an item's own are worked out for that, unless it is corrupted. Change **Quality** to work them out for another. Above 20%, listings must have that quality too.
 
 ### Results
 
