@@ -49,12 +49,12 @@ re!(
     r"(?i)(thorns|taken|per second|on kill|leech|recouped|duration|reduced|\bwhile\b|\bif you\b|against you)"
 );
 re!(RESISTANCE, r"^([+-]\d+)% to (.+?) Resistances?$");
-// Already part of the armour, evasion and energy shield the item shows.
+// Already part of the armour, evasion and energy shield the item shows, so these start switched off.
 re!(
     LOCAL_DEFENCE,
     r"(?i)^(\+\d+ to (armour|evasion rating|maximum energy shield)|\d+% increased (armour|evasion( rating)?|energy shield)((,| and) (armour|evasion( rating)?|energy shield))*)$"
 );
-// Already part of the DPS.
+// Already part of the DPS, so these do too.
 re!(
     LOCAL_DAMAGE,
     r"(?i)^(adds \d+ to \d+ \w+ damage|\d+% increased (physical damage|attack speed))$"
@@ -294,12 +294,11 @@ fn filter(text: &str, value: Option<f64>, ids: Vec<&'static str>) -> Filter {
     }
 }
 
-/// A filter for something about the item itself. One with a number has a minimum that starts at
-/// the item's own if it is `wanted`, or else empty. The others start on or off.
+/// A filter for something about the item itself. One with a number has the item's own as its
+/// minimum. It starts on if it is `wanted`.
 fn option(text: &str, value: Option<f64>, wanted: bool, place: Place, id: &'static str) -> Filter {
     Filter {
-        min: value.filter(|_| wanted),
-        on: wanted || value.is_some(),
+        on: wanted,
         counted: false,
         option: true,
         place,
@@ -307,16 +306,20 @@ fn option(text: &str, value: Option<f64>, wanted: bool, place: Place, id: &'stat
     }
 }
 
-/// A filter for each modifier the site knows.
-fn modifiers(item: &Item) -> Vec<Filter> {
+/// Whether a modifier is already part of the item's armour, evasion, energy shield or DPS.
+fn in_total(item: &Item, m: &Modifier) -> bool {
     let shows = |names: &[&str]| {
         item.properties
             .iter()
             .any(|(n, _)| names.contains(&n.as_str()))
     };
-    let has_defences = shows(&["Armour", "Evasion", "Energy Shield"]);
-    let has_dps = shows(&["DPS"]);
+    item.rarity != Rarity::Unique
+        && ((LOCAL_DEFENCE.is_match(&m.text) && shows(&["Armour", "Evasion", "Energy Shield"]))
+            || (LOCAL_DAMAGE.is_match(&m.text) && shows(&["DPS"])))
+}
 
+/// A filter for each modifier the site knows.
+fn modifiers(item: &Item) -> Vec<Filter> {
     let mut found: Vec<Filter> = vec![];
     let mut add = |new: Filter, site: &str| {
         let Some(same) = found.iter_mut().find(|f| f.ids == new.ids) else {
@@ -351,11 +354,6 @@ fn modifiers(item: &Item) -> Vec<Filter> {
             _ => "explicit.",
         };
         if item.rarity != Rarity::Unique {
-            if (has_defences && LOCAL_DEFENCE.is_match(&m.text))
-                || (has_dps && LOCAL_DAMAGE.is_match(&m.text))
-            {
-                continue;
-            }
             if let Some(total) = elemental_resistance(&m.text) {
                 let site = "+#% Elemental Resistance";
                 let text = site.replace('#', &total.to_string());
@@ -383,6 +381,7 @@ fn modifiers(item: &Item) -> Vec<Filter> {
                 levels: levels([m]),
                 kind: m.kind,
                 on: m.kind != Kind::Implicit
+                    && !in_total(item, m)
                     && WANTED.is_match(&m.text)
                     && !UNWANTED.is_match(&m.text),
                 ..filter(&m.text, *value, ids)
@@ -395,7 +394,8 @@ fn modifiers(item: &Item) -> Vec<Filter> {
 }
 
 /// The armour, evasion, energy shield and DPS, the way the site compares them: with 20%
-/// quality, unless the item is corrupted and can't get it.
+/// quality, unless the item is corrupted and can't get it. Only DPS starts on: the others would
+/// leave out too many items.
 fn totals(item: &Item) -> impl Iterator<Item = Filter> + '_ {
     let quality = item.extras.quality;
     let improves = quality < 20.0 && !corrupted(item);
@@ -415,19 +415,8 @@ fn totals(item: &Item) -> impl Iterator<Item = Filter> + '_ {
         };
         let total = total.floor();
         let note = if total > value { " at 20% Quality" } else { "" };
-        // The modifiers it already includes.
-        let part_of = item.mods.iter().filter(|m| {
-            !matches!(m.kind, Kind::Rune | Kind::Enchant)
-                && match id {
-                    "dps" => LOCAL_DAMAGE.is_match(&m.text),
-                    _ => {
-                        LOCAL_DEFENCE.is_match(&m.text)
-                            && m.text.to_lowercase().contains(&name.to_lowercase())
-                    }
-                }
-        });
         Some(Filter {
-            levels: levels(part_of),
+            on: id == "dps",
             counted: false,
             place: Place::Equipment,
             ..filter(&format!("{total} {name}{note}"), Some(total), vec![id])
@@ -532,12 +521,26 @@ impl Search {
         if unique {
             // It is priced by its name.
             filters.iter_mut().for_each(|f| f.on = false);
-        } else if !filters.iter().any(|f| f.on) {
-            filters.iter_mut().for_each(|f| f.on = true);
+        }
+        let mut totals: Vec<_> = totals(item).collect();
+        let nothing = |filters: &[Filter]| !filters.iter().any(|f| f.on);
+        if !unique && nothing(&filters) {
+            // What few look for is better than nothing. If all it has is armour, that is what counts.
+            let own = |f: &Filter| {
+                let same = |m: &Modifier| shape(&m.text) == shape(&f.text);
+                !item.mods.iter().any(|m| same(m) && in_total(item, m))
+            };
+            filters
+                .iter_mut()
+                .filter(|f| own(f))
+                .for_each(|f| f.on = true);
+            if nothing(&filters) {
+                totals.iter_mut().for_each(|f| f.on = true);
+            }
         }
         let on = filters.iter().filter(|f| f.on).count();
         if !unique && count > 0 {
-            filters.splice(0..0, totals(item));
+            filters.splice(0..0, totals);
         }
         filters.extend(options(item, base, category));
         Some(Self {
@@ -734,12 +737,47 @@ mod tests {
 
     #[test]
     fn uses_totals_instead_of_the_modifiers_in_them() {
-        let q = search("Item Class: Boots\nRarity: Rare\nTest Span\nFlexile Sabatons\n--------\nArmour: 200\nEvasion Rating: 100\n--------\nItem Level: 80\n--------\n33% increased Armour and Evasion\n+100 to maximum Life\n30% increased Movement Speed");
+        let mut boots = close("Item Class: Boots\nRarity: Rare\nTest Span\nFlexile Sabatons\n--------\nArmour: 200\nEvasion Rating: 100\n--------\nItem Level: 80\n--------\n33% increased Armour and Evasion\n+100 to maximum Life\n30% increased Movement Speed");
+        let q = boots.query();
+        assert_eq!(q["stats"][0]["filters"].as_array().unwrap().len(), 2);
+        assert!(q["filters"].get("equipment_filters").is_none());
+        // They are listed, and can be switched on.
+        let own = "33% increased Armour and Evasion";
+        for text in [
+            own,
+            "240 Armour at 20% Quality",
+            "120 Evasion at 20% Quality",
+        ] {
+            let filter = boots.filters.iter_mut().find(|f| f.text == text).unwrap();
+            assert!(!filter.on, "{text}");
+            filter.on = true;
+        }
+        let q = boots.query();
         let totals = &q["filters"]["equipment_filters"]["filters"];
         // The site compares armour with 20% quality.
         assert_eq!(totals["ar"]["min"], 216.0);
         assert_eq!(totals["ev"]["min"], 108.0);
-        assert_eq!(q["stats"][0]["filters"].as_array().unwrap().len(), 2);
+        assert_eq!(q["stats"][0]["filters"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn something_is_always_searched_for() {
+        let on = |text: &str| -> Vec<String> {
+            let filters = Search::of(text).unwrap().filters.into_iter();
+            let on = filters.filter(|f| f.on && !f.option);
+            on.map(|f| f.text).collect()
+        };
+        let boots = |mods: &str| {
+            format!("Item Class: Boots\nRarity: Rare\nTest Span\nFlexile Sabatons\n--------\nArmour: 200\n--------\nItem Level: 80\n--------\n{mods}")
+        };
+        let armour = "33% increased Armour and Evasion";
+        assert_eq!(on(&boots(armour)), ["240 Armour at 20% Quality"]);
+        let light = "10% increased Light Radius";
+        assert_eq!(on(&boots(&format!("{armour}\n{light}"))), [light]);
+        let sword = "Item Class: One Hand Swords\nRarity: Rare\nTest Edge\nShortsword\n--------\nPhysical Damage: 100-200 (augmented)\nAttacks per Second: 1.50\n--------\nItem Level: 70\n--------\n50% increased Physical Damage\n+100 to Accuracy Rating";
+        let on = on(sword);
+        assert!(on.iter().any(|text| text.contains("DPS")), "{on:?}");
+        assert!(!on.iter().any(|text| text.contains("Physical")), "{on:?}");
     }
 
     #[test]
@@ -877,11 +915,12 @@ mod tests {
         let boots = "Item Class: Boots\nRarity: Rare\nTest Span\nFlexile Sabatons\n--------\nQuality: +25% (augmented)\nArmour: 200\n--------\nSockets: S S \n--------\nItem Level: 80\n--------\n+100 to maximum Life\n30% increased Movement Speed (desecrated)\n10% increased Light Radius\n--------\nCorrupted";
         let search = Search::of(boots).unwrap();
         let on = |text: &str| search.filters.iter().find(|f| f.text == text).map(|f| f.on);
-        assert_eq!(on("200 Armour"), Some(true), "can't get more quality");
+        assert_eq!(on("200 Armour"), Some(false), "can't get more quality");
         assert_eq!(on("Corrupted"), Some(true));
         let found = |text: &str| search.filters.iter().find(|f| f.text == text).unwrap();
         assert_eq!(found("Item Level").min, Some(80.0));
-        assert_eq!(found("Sockets 2").min, None);
+        assert_eq!(found("Sockets 2").min, Some(2.0));
+        assert_eq!(on("Sockets 2"), Some(false));
         assert_eq!(on("Base: Flexile Sabatons"), Some(false));
         let mut same_tier = search.clone();
         same_tier.accept("tier");
@@ -936,11 +975,12 @@ mod tests {
                 (f.text.as_str(), f.kind, tiers)
             })
             .collect();
-        assert_eq!(rows[0].2, [5], "armour comes from the first prefix");
-        assert_eq!(rows[1].2, [5], "and so does evasion");
-        assert_eq!(rows[2], ("110 to maximum Life", Kind::Prefix, vec![5, 2]));
+        // The first two are its armour and evasion.
+        let hybrid = "30% increased Armour and Evasion";
+        assert_eq!(rows[2], (hybrid, Kind::Prefix, vec![5]));
+        assert_eq!(rows[3], ("110 to maximum Life", Kind::Prefix, vec![5, 2]));
         let total = "+60% Elemental Resistance";
-        assert_eq!(rows[3], (total, Kind::Suffix, vec![3, 6]));
+        assert_eq!(rows[4], (total, Kind::Suffix, vec![3, 6]));
     }
 
     #[test]

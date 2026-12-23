@@ -766,6 +766,10 @@ h2 {
   padding: 1px 4px;
   text-align: center;
 }
+.filters input.off {
+  border-color: transparent;
+  background: none;
+}
 .stepper {
   display: grid;
   grid-column: 3 / 5;

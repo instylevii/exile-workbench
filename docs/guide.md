@@ -70,7 +70,8 @@ Unique items also show a poe.ninja price, which does not account for rolls.
 
 ### Adjust a Search
 
-- **Modifiers:** select a modifier to include or exclude it. When two or more are included, **Needed** sets how many an item must have.
+- **Item level, quality, sockets, armour, evasion, energy shield, DPS and modifiers:** select one to include or exclude it. Its value stays filled in either way. Armour, evasion and energy shield start excluded, and so do the modifiers that are part of them or of the DPS.
+- **Needed:** sets how many of the included modifiers an item must have. Shown when there are two or more.
 - **Values:** select a box, enter a number and press `Enter`. An empty box accepts any value. The overlay receives keyboard input until you finish.
 - **Item type**, such as **Sapphire Ring:** select it when the type itself is valuable. On by default for normal items.
 - **Normal**, **Magic** or **Rare:** the item's own rarity. On by default, to find only items of the same rarity. Select it to find any rarity except unique, then select **Search**.

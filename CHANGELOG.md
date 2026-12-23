@@ -6,13 +6,14 @@
 - Your characters are now kept in `Exile Workbench` in Documents, unless you chose another folder. Open that folder in an AI assistant, such as Claude or Gemini, for help with your build. Add build guides to a character's `guides` folder for the assistant to use.
 - The data folder has the full imported build, for an AI assistant to read. **Open Folder** in **Settings** shows it.
 - **Remove Build** is gone from **Settings**. Import another build to replace the current one.
-- Price checks start at the item's own **Item Level**. Clear the box to accept any.
+- Price checks start at the item's own **Item Level**. Uncheck it to accept any.
 - Prices no longer show currencies they are only a small part of, such as 0.02 Divine. The main one always shows.
 - Price checks only look at instant buyout listings unless you choose otherwise. **Listings** in **Settings** changes that to in-person listings or both, and so does a click on **Instant Buyout** in a price check, for that search only.
 - Price checks on normal items start with their implicits, such as a belt's charm slots.
 - Price checks leave out corrupted, mirrored, sanctified and fractured items, unless yours is one.
 - Price checks only look at items of the same rarity, so magic items no longer lower the price of a normal one. Click the item's rarity, such as **Rare**, to include the others. Normal items also start with their exact base.
 - The overlay has a new layout. The verdict or the estimated price comes first, and both panels use the same columns.
+- Price checks no longer require similar armour, evasion or energy shield, which hid too many items. Select them to include them. The modifiers behind them, and behind a weapon's DPS, are now listed too.
 - Comparisons say why an item is **Risky**, and list what is worse and what is better. Resistances that stay capped share one line.
 - **Search** is highlighted when you change a price check, until the results match it. Listings at the same price share a row: click it to see each one.
 - Text is easier to read: the overlay is no longer see-through, options that are off are no longer faded, and the smallest text is larger.

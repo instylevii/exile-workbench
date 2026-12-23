@@ -347,14 +347,13 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
   actions.append(searchButton, browserButton);
 
   /** A box to type a minimum or maximum in. Empty accepts any. */
-  function limit(filter: Filter, end: "min" | "max", only = false) {
+  function limit(filter: Filter, end: "min" | "max") {
     const input = document.createElement("input");
     input.type = "text";
     input.inputMode = "decimal";
     input.placeholder = "Any";
     input.setAttribute("aria-label", `${end === "min" ? "Minimum" : "Maximum"}: ${filter.text}`);
-    if (only) input.title = "Minimum";
-    else if (filter.tier) input.title = `Its tier rolls ${filter.tier[0]}-${filter.tier[1]}. Empty accepts any.`;
+    if (filter.tier) input.title = `Its tier rolls ${filter.tier[0]}-${filter.tier[1]}. Empty accepts any.`;
     const show = () => (input.value = filter[end] === null ? "" : String(filter[end]));
     show();
     input.addEventListener("pointerenter", () => place.allowTyping(true));
@@ -365,7 +364,6 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
       await place.startTyping();
       // The top of the tier is the usual maximum, so it is there to keep or type over.
       if (end === "max" && !input.value && filter.tier) input.value = String(filter.tier[1]);
-      if (only && !input.value) input.value = String(filter.value);
       input.focus();
       input.select();
     });
@@ -375,6 +373,7 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
       void run();
     });
     input.addEventListener("blur", () => {
+      const before = [filter.min, filter.max].join();
       const typed = input.value.trim().replace(",", ".");
       const number = Number(typed);
       if (!typed) filter[end] = null;
@@ -386,6 +385,8 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
         const value = filter[other.dataset.end as "min" | "max"];
         other.value = value === null ? "" : String(value);
       }
+      // Typing in the box of one that is off means it is wanted.
+      if (!filter.on && [filter.min, filter.max].join() !== before) switchTo(filter, true);
       showChanged();
     });
     input.dataset.end = end;
@@ -401,28 +402,34 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     }),
   );
 
-  /** The boxes to type in, each in its own column. */
-  const limits = (filter: Filter, only = false) => {
-    if (filter.value === null || !filter.on) return [el("div"), el("div")];
-    return [limit(filter, "min", only), only ? el("div") : limit(filter, "max")];
+  /** The boxes to type in, each in its own column. One that is off still shows its minimum. */
+  const limits = (filter: Filter) => {
+    if (filter.value === null) return [el("div"), el("div")];
+    const min = limit(filter, "min");
+    if (!filter.on) min.classList.add("off");
+    return [min, filter.on ? limit(filter, "max") : el("div")];
   };
+
+  function switchTo(filter: Filter, on: boolean) {
+    filter.on = on;
+    if (filter.counted) {
+      // Whatever is switched on for a unique matters.
+      search.need = unique ? counted() : Math.max(1, Math.min(search.need, counted()));
+    }
+    drawFilters();
+    showChanged();
+    place.resized();
+  }
 
   function row(filter: Filter) {
     const box = document.createElement("input");
     box.type = "checkbox";
     box.checked = filter.on;
     const label = el("label", filter.on ? "" : "off");
-    label.append(box, keyWordText(filter.text));
-    box.addEventListener("change", () => {
-      filter.on = box.checked;
-      if (filter.counted) {
-        // Whatever is switched on for a unique matters.
-        search.need = unique ? counted() : Math.max(1, Math.min(search.need, counted()));
-      }
-      drawFilters();
-      showChanged();
-      place.resized();
-    });
+    // "Quality 20%" has its number already.
+    const text = filter.text === "Item Level" ? `Item Level ${filter.value}` : filter.text;
+    label.append(box, keyWordText(text));
+    box.addEventListener("change", () => switchTo(filter, box.checked));
     return [label, ...limits(filter), tierCell(filter)];
   }
 
@@ -472,16 +479,11 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     options.append(...marks.map((filter) => el("span", "badge bad", filter.text)));
     // About the item, then its modifiers by kind, in the same order as the item's own card.
     const totals = filters.filter((filter) => !filter.option && !filter.counted);
-    const total = (filter: Filter) => {
-      // "Quality 20%" has its number already.
-      const text = filter.text === "Item Level" ? `Item Level ${filter.value}` : filter.text;
-      return [el("div", "kind"), keyWordText(text), ...limits(filter, true), el("div")];
-    };
     list.replaceChildren(
       sectionHeading("Search For", "Min", "Max", "Tier"),
       el("div", "kind first", "Item"),
       options,
-      ...[...numbers, ...totals].flatMap(total),
+      ...[...numbers, ...totals].flatMap((filter) => [el("div", "kind"), ...row(filter)]),
     );
     const mods = filters.filter((filter) => filter.counted);
     for (const [i, filter] of mods.entries()) list.append(kindCell(filter.kind, mods[i - 1]?.kind), ...row(filter));

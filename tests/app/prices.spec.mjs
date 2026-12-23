@@ -76,6 +76,22 @@ test("both panels have the same columns", async ({ app: { overlay } }) => {
   expect((await place('[aria-label="Minimum: +148 to maximum Life"]'))[0]).toBe(heading);
 });
 
+test("armour and its modifiers are listed, but only searched for when chosen", async ({ app: { overlay }, sites }) => {
+  copy(boots);
+  await expect(overlay.locator(".estimate")).toBeVisible();
+  const armour = overlay.getByLabel("180 Armour", { exact: true });
+  await expect(armour).not.toBeChecked();
+  await expect(overlay.getByLabel("+50 to Armour", { exact: true })).not.toBeChecked();
+  // Its value is there already.
+  await expect(overlay.getByLabel("Minimum: 180 Armour")).toHaveValue("162");
+  await armour.check();
+  await overlay.getByRole("button", { name: "Search", exact: true }).click();
+  await expect.poll(() => sites.queries.length).toBe(2);
+  const [before, after] = sites.queries.map((query) => query.filters.equipment_filters?.filters);
+  expect(before).toBeUndefined();
+  expect(after).toEqual({ ar: { min: 162 } });
+});
+
 test("Search stands out until the results are for what is chosen", async ({ app: { overlay } }) => {
   copy(ring);
   await expect(overlay.locator(".estimate")).toBeVisible();
