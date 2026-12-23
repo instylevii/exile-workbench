@@ -81,7 +81,7 @@ Use these everywhere, so the overlay, History, Gear and Settings look like one a
 
 - **Answer first:** a panel starts with its verdict or price in large text (`.answer`), then why, then the details in grey.
 - **One set of columns:** tables use `.table`: kind, name, numbers, then tier or change. Headings come from `sectionHeading`, which names the number columns. A minimum is always under Min.
-- **On or off:** a switch in Settings, where changes apply at once. In a price check, buttons for a choice without a number (blue outline when on) and checkboxes for rows with one. A row that is off keeps its number, in grey. A modifier with several lines has one checkbox and one tier, with its other lines set in below. Short values about the item share a line.
+- **On or off:** a switch in Settings, where changes apply at once. In a price check, buttons for what is about the item (blue outline when on), with its number to change inside, and checkboxes for modifiers. One that is off keeps its number, in grey.
 - **Badges** (`.badge`) for states such as Corrupted, Fractured or Outlier.
 - **Grey, never faded:** use `--muted` for what is off. Text keeps a contrast of 4.5:1, and is at least 12px, or 14px in semibold.
 - **Colour is never the only sign:** pair it with a word, a heading or ⚠.

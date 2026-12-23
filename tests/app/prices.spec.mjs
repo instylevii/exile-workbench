@@ -78,12 +78,12 @@ test("both panels have the same columns", async ({ app: { overlay } }) => {
 test("armour and its modifiers are listed, but only searched for when chosen", async ({ app: { overlay }, sites }) => {
   copy(boots);
   await expect(overlay.locator(".estimate")).toBeVisible();
-  const armour = overlay.getByLabel("Armour", { exact: true });
-  await expect(armour).not.toBeChecked();
+  const armour = overlay.getByRole("button", { name: "Armour", exact: true });
+  await expect(armour).toHaveAttribute("aria-pressed", "false");
   await expect(overlay.getByLabel("+50 to Armour", { exact: true })).not.toBeChecked();
   // Its value is there already.
   await expect(overlay.getByLabel("Minimum: Armour")).toHaveValue("162");
-  await armour.check();
+  await armour.click();
   await overlay.getByRole("button", { name: "Search", exact: true }).click();
   await expect.poll(() => sites.queries.length).toBe(2);
   const [before, after] = sites.queries.map((query) => query.filters.equipment_filters?.filters);
@@ -95,7 +95,7 @@ test("the quality changes the armour that is searched for", async ({ app: { over
   // 180 with 20% quality is 150 without.
   copy(boots.replace("\n--------\nCorrupted", ""));
   await expect(overlay.locator(".estimate")).toBeVisible();
-  const quality = overlay.getByLabel("Quality", { exact: true });
+  const quality = overlay.getByLabel("Minimum: Quality");
   const [armour, evasion] = ["Armour", "Evasion"].map((name) => overlay.getByLabel(`Minimum: ${name}`));
   await expect(quality).toHaveValue("20");
   await expect(armour).toHaveValue("162");
@@ -113,6 +113,12 @@ test("the quality changes the armour that is searched for", async ({ app: { over
   await expect(evasion).toHaveValue("100"); // typed, so it stays
   await type(quality, "28");
   await expect(armour).toHaveValue("172");
+  // Off, the armour is for the usual 20% again.
+  const button = overlay.getByRole("button", { name: "Quality", exact: true });
+  await button.click();
+  await expect(armour).toHaveValue("162");
+  await button.click();
+  await expect(armour).toHaveValue("172");
   await overlay.getByRole("button", { name: "Search", exact: true }).click();
   await expect.poll(() => sites.queries.length).toBe(2);
   const { type_filters: type_, equipment_filters: equipment } = sites.queries[1].filters;
@@ -120,15 +126,17 @@ test("the quality changes the armour that is searched for", async ({ app: { over
   expect(equipment.filters).toEqual({ ev: { min: 100 } });
 });
 
-test("a modifier with several lines has one checkbox", async ({ app: { overlay } }) => {
+test("modifiers with the same text are one row", async ({ app: { overlay }, sites }) => {
   copy(hybrid);
   await expect(overlay.locator(".estimate")).toBeVisible();
-  const lines = overlay.locator(".filters .joined");
-  await expect(lines).toHaveText(["+40 to Evasion Rating", "39% increased Armour and Evasion"]);
-  await expect(overlay.locator(".filters label", { hasText: "61% increased Armour and Evasion" })).toHaveCount(1);
-  await overlay.getByLabel("+43 to Armour", { exact: true }).check();
-  for (const line of await lines.all()) await expect(line).not.toHaveClass(/off/);
-  await expect(overlay.getByLabel("61% increased Armour and Evasion", { exact: true })).not.toBeChecked();
+  const both = overlay.getByLabel("100% increased Armour and Evasion", { exact: true });
+  await expect(both).not.toBeChecked();
+  await both.check();
+  // All were needed, so this one is too.
+  await expect(overlay.getByText("4 of 4")).toBeVisible();
+  await overlay.getByRole("button", { name: "Search", exact: true }).click();
+  await expect.poll(() => sites.queries.length).toBe(2);
+  expect(sites.queries[1].stats[0].filters).toContainEqual({ id: "explicit.stat_2451402625", value: { min: 95 } });
 });
 
 test("Search stands out until the results are for what is chosen", async ({ app: { overlay } }) => {

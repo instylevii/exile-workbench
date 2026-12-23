@@ -223,10 +223,9 @@ pub struct Filter {
     pub total: bool,
     /// What it would be without quality: the part quality improves, then the rest. Only for totals.
     pub plain: Option<(f64, f64)>,
-    /// Another line of the modifier in the filter before it. They are switched together.
-    pub joined: bool,
+    /// Its id once it is the sum of several modifiers.
     #[serde(skip)]
-    part: Option<usize>,
+    total_id: Option<&'static str>,
     #[serde(skip)]
     place: Place,
     /// The site's ids for it. Usually one: when there are more, an item only ever has one of them.
@@ -263,9 +262,6 @@ pub struct Search {
     /// How many of the counted filters an item needs. All of them would find almost nothing.
     pub need: usize,
     pub listings: Listings,
-    /// The quality its totals are for, if it has any. Everyone can reach 20%, so only more than
-    /// that has to be on the other items too.
-    pub quality: Option<f64>,
     /// What was done to other items but not to this one, by the site's names. Those are left out.
     #[serde(skip)]
     without: Vec<&'static str>,
@@ -286,7 +282,6 @@ pub struct Choice {
     pub filters: Vec<(bool, Option<f64>, Option<f64>)>,
     pub need: usize,
     pub listings: Listings,
-    pub quality: Option<f64>,
 }
 
 fn filter(text: &str, value: Option<f64>, ids: Vec<&'static str>) -> Filter {
@@ -303,8 +298,7 @@ fn filter(text: &str, value: Option<f64>, ids: Vec<&'static str>) -> Filter {
         option: false,
         total: false,
         plain: None,
-        joined: false,
-        part: None,
+        total_id: None,
         place: Place::Stat,
         ids,
     }
@@ -334,30 +328,31 @@ fn in_total(item: &Item, m: &Modifier) -> bool {
             || (LOCAL_DAMAGE.is_match(&m.text) && shows(&["DPS"])))
 }
 
-/// A filter for each modifier the site knows.
+/// The site's own total for a modifier that is on an item more than once, if it has one. It has none
+/// for armour or evasion, but it adds up modifiers with the same text by itself.
+fn pseudo(site: &str) -> Option<&'static str> {
+    Some(match site.trim_start_matches('+') {
+        "# to maximum Life" => "pseudo.pseudo_total_life",
+        "# to maximum Mana" => "pseudo.pseudo_total_mana",
+        "# to Strength" => "pseudo.pseudo_total_strength",
+        "# to Dexterity" => "pseudo.pseudo_total_dexterity",
+        "# to Intelligence" => "pseudo.pseudo_total_intelligence",
+        "# to all Attributes" => "pseudo.pseudo_total_all_attributes",
+        "#% to Chaos Resistance" => "pseudo.pseudo_total_chaos_resistance",
+        "#% increased Movement Speed" => "pseudo.pseudo_increased_movement_speed",
+        "#% increased maximum Energy Shield" => "pseudo.pseudo_increased_energy_shield",
+        _ => return None,
+    })
+}
+
+/// A filter for each modifier the site knows. Ones with the same text are added up.
 fn modifiers(item: &Item) -> Vec<Filter> {
     let mut found: Vec<Filter> = vec![];
     let mut add = |new: Filter, site: &str| {
-        if !new.counted {
-            // Part of a total. These stay as the item has them, with the lines of each together.
-            let same = |f: &Filter| !f.counted && new.part.is_some() && f.part == new.part;
-            match found.iter().rposition(same) {
-                Some(last) => found.insert(
-                    last + 1,
-                    Filter {
-                        joined: true,
-                        ..new
-                    },
-                ),
-                None => found.push(new),
-            }
-            return;
-        }
         let Some(same) = found.iter_mut().find(|f| f.ids == new.ids) else {
             found.push(new);
             return;
         };
-        // The site adds up modifiers with the same text.
         let total = same.value.zip(new.value).map(|(a, b)| a + b);
         let text = match total {
             Some(total) if site.matches('#').count() == 1 => site.replace('#', &total.to_string()),
@@ -370,6 +365,7 @@ fn modifiers(item: &Item) -> Vec<Filter> {
         let mut levels = std::mem::take(&mut same.levels);
         add_levels(&mut levels, new.levels);
         *same = Filter {
+            total_id: pseudo(site),
             levels,
             // With an implicit in it, it still belongs with the prefixes or suffixes.
             kind: same.kind.max(new.kind),
@@ -407,20 +403,22 @@ fn modifiers(item: &Item) -> Vec<Filter> {
             .collect();
         if let Some((stat, value)) = same.first() {
             let ids = same.iter().map(|(s, _)| s.id).collect();
-            let own = in_total(item, m);
             let new = Filter {
-                counted: !own,
-                part: m.part,
                 tier: tier_of(m, |text| rolled(text, stat.text).flatten()),
                 levels: levels([m]),
                 kind: m.kind,
                 on: m.kind != Kind::Implicit
-                    && !own
+                    && !in_total(item, m)
                     && WANTED.is_match(&m.text)
                     && !UNWANTED.is_match(&m.text),
                 ..filter(&m.text, *value, ids)
             };
             add(new, stat.text);
+        }
+    }
+    for sum in &mut found {
+        if let Some(id) = sum.total_id {
+            sum.ids = vec![id];
         }
     }
     found.sort_by_key(|f| f.kind);
@@ -485,7 +483,7 @@ fn corrupted(item: &Item) -> bool {
 }
 
 /// Item level, quality, sockets, its type and what was done to it. Only what it has.
-fn options(item: &Item, base: Option<&str>, category: Option<&str>) -> Vec<Filter> {
+fn options(item: &Item, quality: f64, base: Option<&str>, category: Option<&str>) -> Vec<Filter> {
     let extras = &item.extras;
     let normal = item.rarity == Rarity::Normal;
     let mut found = vec![];
@@ -493,11 +491,9 @@ fn options(item: &Item, base: Option<&str>, category: Option<&str>) -> Vec<Filte
         let level = Some(extras.level);
         found.push(option("Item Level", level, true, Place::Type, "ilvl"));
     }
-    if extras.quality > 0.0 {
-        // Anyone can add up to 20%.
-        let text = format!("Quality {}%", extras.quality);
-        let (value, on) = (Some(extras.quality), extras.quality > 20.0);
-        found.push(option(&text, value, on, Place::Type, "quality"));
+    if quality > 0.0 {
+        let quality = Some(quality);
+        found.push(option("Quality", quality, false, Place::Type, "quality"));
     }
     if extras.sockets > 0 {
         let (value, on) = (Some(extras.sockets as f64), normal);
@@ -568,27 +564,33 @@ impl Search {
         let nothing = |filters: &[Filter]| !filters.iter().any(|f| f.on);
         if !unique && nothing(&filters) {
             // What few look for is better than nothing. If all it has is armour, that is what counts.
-            let others = filters.iter_mut().filter(|f| f.counted);
+            let own = |f: &Filter| {
+                let same = |m: &Modifier| shape(&m.text) == shape(&f.text);
+                !item.mods.iter().any(|m| same(m) && in_total(item, m))
+            };
+            let others = filters.iter_mut().filter(|f| own(f));
             others.for_each(|f| f.on = true);
             if nothing(&filters) {
                 totals.iter_mut().for_each(|f| f.on = true);
             }
         }
         let on = filters.iter().filter(|f| f.on).count();
-        let mut options = options(item, base, category);
-        let mut quality = None;
-        if !unique && count > 0 && !totals.is_empty() {
-            quality = Some(usual_quality(item));
-            options.retain(|f| f.ids != ["quality"]);
-            filters.splice(0..0, totals);
+        if unique || count == 0 {
+            totals.clear();
         }
-        filters.extend(options);
+        // The one its totals are for, or else its own.
+        let quality = if totals.is_empty() {
+            item.extras.quality
+        } else {
+            usual_quality(item)
+        };
+        filters.splice(0..0, totals);
+        filters.extend(options(item, quality, base, category));
         Some(Self {
             filters,
             // Up to three are few enough to want them all.
             need: on - on / 4,
             listings: Listings::default(),
-            quality,
             without: missing(item),
             name: name.filter(|_| unique).map(str::to_string),
             base: base.map(str::to_string),
@@ -626,7 +628,6 @@ impl Search {
         }
         self.need = choice.need;
         self.listings = choice.listings;
-        self.quality = self.quality.and(choice.quality);
     }
 
     /// The search as the site writes it.
@@ -644,15 +645,11 @@ impl Search {
             query["name"] = json!(name);
         }
 
-        if let Some(quality) = self.quality.filter(|q| *q > 20.0) {
-            query["filters"]["type_filters"]["filters"]["quality"] = json!({ "min": quality });
-        }
         for id in &self.without {
             query["filters"]["misc_filters"]["filters"][*id] = json!({ "option": "false" });
         }
 
         let mut stats = vec![];
-        let mut needed: Vec<Filter> = vec![];
         let mut same_base = self.category.is_none();
         for filter in self.filters.iter().filter(|f| f.on) {
             let mut range = json!({});
@@ -660,18 +657,6 @@ impl Search {
                 if let Some(value) = value {
                     range[end] = json!(value);
                 }
-            }
-            if filter.place == Place::Stat && !filter.counted {
-                // The site adds up modifiers with the same text, so two of them need their sum.
-                let sum = |a: Option<f64>, b: Option<f64>| a.zip(b).map(|(a, b)| a + b);
-                match needed.iter_mut().find(|f| f.ids == filter.ids) {
-                    Some(same) => {
-                        same.min = sum(same.min, filter.min);
-                        same.max = sum(same.max, filter.max);
-                    }
-                    None => needed.push(filter.clone()),
-                }
-                continue;
             }
             let any = range == json!({});
             for id in &filter.ids {
@@ -709,35 +694,12 @@ impl Search {
             query["type"] = json!(base);
         }
         let most = self.filters.iter().filter(|f| f.on && f.counted).count();
-        let mut groups = vec![];
-        if !stats.is_empty() {
+        query["stats"] = if stats.is_empty() {
+            json!([{ "type": "and", "filters": [] }])
+        } else {
             let need = self.need.clamp(1, most);
-            groups.push(json!({ "type": "count", "value": { "min": need }, "filters": stats }));
-        }
-        if !needed.is_empty() {
-            // An item has only one of each filter's ids, so this many is all of them.
-            let all = needed.len();
-            let mut filters = vec![];
-            for filter in &needed {
-                let mut range = json!({});
-                for (end, value) in [("min", filter.min), ("max", filter.max)] {
-                    if let Some(value) = value {
-                        range[end] = json!(value);
-                    }
-                }
-                filters.extend(
-                    filter
-                        .ids
-                        .iter()
-                        .map(|id| json!({ "id": id, "value": range })),
-                );
-            }
-            groups.push(json!({ "type": "count", "value": { "min": all }, "filters": filters }));
-        }
-        if groups.is_empty() {
-            groups.push(json!({ "type": "and", "filters": [] }));
-        }
-        query["stats"] = json!(groups);
+            json!([{ "type": "count", "value": { "min": need }, "filters": stats }])
+        };
         query
     }
 
@@ -834,12 +796,11 @@ mod tests {
         // The site compares armour with 20% quality.
         assert_eq!(totals["ar"]["min"], 216.0);
         assert_eq!(totals["ev"]["min"], 108.0);
-        assert_eq!(q["stats"][0]["filters"].as_array().unwrap().len(), 2);
-        assert_eq!(q["stats"][1]["value"]["min"], 1);
+        assert_eq!(q["stats"][0]["filters"].as_array().unwrap().len(), 3);
     }
 
     #[test]
-    fn lines_of_one_modifier_stay_together() {
+    fn the_same_modifiers_are_added_up() {
         let text = "Item Class: Body Armours\nRarity: Rare\nViper Carapace\nTournament Mail\n--------\nArmour: 632\nEvasion Rating: 576\n--------\nItem Level: 81\n--------\n{ Prefix Modifier \"A\" (Tier: 1) }\n+236(225-250) to maximum Life\n{ Prefix Modifier \"B\" (Tier: 1) }\n+43(42-52) to Armour\n+40(40-50) to Evasion Rating\n39(39-42)% increased Armour and Evasion\n{ Prefix Modifier \"C\" (Tier: 5) }\n61(56-67)% increased Armour and Evasion";
         let mut chest = Search::of(text).unwrap();
         chest.accept("tier");
@@ -847,36 +808,32 @@ mod tests {
             .filters
             .iter()
             .filter(|f| !f.option && !f.total)
-            .map(|f| (f.text.as_str(), f.joined, f.min, f.levels[0].tier))
+            .map(|f| (f.text.as_str(), f.on, f.min))
             .collect();
         assert_eq!(
             rows,
             [
-                ("+236 to maximum Life", false, Some(225.0), 1),
-                ("+43 to Armour", false, Some(42.0), 1),
-                ("+40 to Evasion Rating", true, Some(40.0), 1),
-                ("39% increased Armour and Evasion", true, Some(39.0), 1),
-                ("61% increased Armour and Evasion", false, Some(56.0), 5),
+                ("+236 to maximum Life", true, Some(225.0)),
+                ("+43 to Armour", false, Some(42.0)),
+                ("+40 to Evasion Rating", false, Some(40.0)),
+                ("100% increased Armour and Evasion", false, Some(95.0)),
             ]
         );
-        // With both on, the site compares their sum. Only life counts towards the others.
-        chest
-            .filters
-            .iter_mut()
-            .for_each(|f| f.on |= !f.option && !f.total);
-        let query = chest.query();
-        assert_eq!(query["stats"][0]["filters"].as_array().unwrap().len(), 1);
-        let group = &query["stats"][1];
-        assert_eq!(group["value"]["min"], 3);
-        let both = json!({ "id": "explicit.stat_2451402625", "value": { "min": 95.0 } });
-        assert!(group["filters"].as_array().unwrap().contains(&both));
-        // And without life, there is nothing else to count.
-        chest
-            .filters
-            .iter_mut()
-            .filter(|f| f.counted)
-            .for_each(|f| f.on = false);
-        assert_eq!(chest.query()["stats"][0]["value"]["min"], 3);
+        let ids = |text: &str| -> Vec<String> {
+            let ring = format!("Item Class: Rings\nRarity: Rare\nTest Loop\nSapphire Ring\n--------\nItem Level: 80\n--------\n{text}");
+            let filters = Search::of(&ring).unwrap().filters;
+            let ids = filters.iter().filter(|f| f.counted).flat_map(|f| &f.ids);
+            ids.map(|id| id.to_string()).collect()
+        };
+        // One modifier can't be as high as two, so the site's total is used for those.
+        let life = "+50 to maximum Life";
+        assert_eq!(ids(life), ["explicit.stat_3299347043"]);
+        for count in [2, 3] {
+            assert_eq!(
+                ids(&[life].repeat(count).join("\n")),
+                ["pseudo.pseudo_total_life"]
+            );
+        }
     }
 
     #[test]
@@ -886,19 +843,21 @@ mod tests {
             Search::of(&text).unwrap()
         };
         let clean = boots("");
-        assert_eq!(clean.quality, Some(20.0));
+        let quality = |s: &Search| {
+            s.filters
+                .iter()
+                .find(|f| f.text == "Quality")
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(quality(&clean).min, Some(20.0));
+        assert!(!quality(&clean).on);
         assert_eq!(clean.filters[0].value, Some(240.0));
         let (improves, rest) = clean.filters[0].plain.unwrap();
         assert!((improves - 200.0).abs() < 0.001 && rest == 0.0);
-        let quality =
-            |s: &Search| s.query()["filters"]["type_filters"]["filters"]["quality"].clone();
-        assert_eq!(quality(&clean), Value::Null, "anyone can add up to 20%");
         let corrupted = boots("\n--------\nCorrupted");
-        assert_eq!(corrupted.quality, Some(10.0));
+        assert_eq!(quality(&corrupted).min, Some(10.0));
         assert_eq!(corrupted.filters[0].value, Some(220.0));
-        let mut better = clean;
-        better.quality = Some(28.0);
-        assert_eq!(quality(&better)["min"], 28.0);
     }
 
     #[test]
@@ -978,7 +937,7 @@ mod tests {
         assert_eq!(rarity(&Search::of(magic).unwrap().query()), "magic");
         let gem = "Item Class: Support Gems\nRarity: Gem\nTest Support\n--------\nLevel: 1";
         let gem = parse_item(gem).unwrap();
-        let options = options(&gem, None, None);
+        let options = options(&gem, 0.0, None, None);
         assert!(options.iter().all(|f| !f.text.starts_with("Rarity")));
     }
 
@@ -1000,7 +959,6 @@ mod tests {
             ],
             need: 4, // more than are on
             listings: Listings::Both,
-            quality: None,
         };
         assert_eq!(ring.query()["status"]["option"], "securable");
         ring.choose(&choice);
@@ -1058,7 +1016,7 @@ mod tests {
         let search = Search::of(boots).unwrap();
         let on = |text: &str| search.filters.iter().find(|f| f.text == text).map(|f| f.on);
         assert_eq!(on("Armour"), Some(false));
-        assert_eq!(search.quality, Some(25.0), "can't get more quality");
+        assert_eq!(on("Quality"), Some(false));
         assert_eq!(on("Corrupted"), Some(true));
         let found = |text: &str| search.filters.iter().find(|f| f.text == text).unwrap();
         assert_eq!(found("Item Level").min, Some(80.0));
@@ -1071,7 +1029,7 @@ mod tests {
         assert_eq!(speed.unwrap().min, Some(30.0), "a tier of one number");
         assert_eq!(on("10% increased Light Radius"), Some(false));
         let filters = &search.query()["filters"];
-        assert_eq!(filters["type_filters"]["filters"]["quality"]["min"], 25.0);
+        assert_eq!(filters["type_filters"]["filters"]["quality"], Value::Null);
         let corrupted = &filters["misc_filters"]["filters"]["corrupted"];
         assert_eq!(corrupted["option"], "true");
 

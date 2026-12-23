@@ -13,8 +13,9 @@
 - Price checks leave out corrupted, mirrored, sanctified and fractured items, unless yours is one.
 - Price checks only look at items of the same rarity, so magic items no longer lower the price of a normal one. Click the item's rarity, such as **Rare**, to include the others. Normal items also start with their exact base.
 - The overlay has a new layout. The verdict or the estimated price comes first, and both panels use the same columns.
-- Price checks no longer require similar armour, evasion or energy shield, which hid too many items. Select them to include them. The modifiers behind them, and behind a weapon's DPS, are now listed too, with one checkbox for all the lines of a modifier.
-- Set the **Quality** an item's armour, evasion, energy shield or DPS is compared at in a price check.
+- Price checks no longer require similar armour, evasion or energy shield, which hid too many items. Select them to include them. The modifiers behind them, and behind a weapon's DPS, are now listed too.
+- Item level, quality, sockets, armour, evasion, energy shield and DPS are buttons in a price check, with a number to change inside. **Quality** also changes what the armour and so on are compared at.
+- When an item has the same modifier twice, price checks search for the trade site's own total where it has one.
 - Comparisons say why an item is **Risky**, and list what is worse and what is better. Resistances that stay capped share one line.
 - **Search** is highlighted when you change a price check, until the results match it. Listings at the same price share a row: click it to see each one.
 - Text is easier to read: the overlay is no longer see-through, options that are off are no longer faded, and the smallest text is larger.

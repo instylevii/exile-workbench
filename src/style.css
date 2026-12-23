@@ -752,9 +752,6 @@ h2 {
 .joined {
   padding-left: 14px;
 }
-.filters .joined {
-  padding-left: calc(1rem + 8px);
-}
 /* Grey instead of faded, so it stays easy to read. */
 .prices .off,
 .prices .off * {
@@ -777,20 +774,37 @@ h2 {
   border-color: transparent;
   background: none;
 }
-/* A few short values on a line, each with its box. */
-.values {
-  display: flex;
-  flex-wrap: wrap;
-  grid-column: 2 / -1;
-  gap: 3px 14px;
-}
-.values > div {
+/* A button with a number to change inside it. */
+.value {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--button);
 }
-.filters .values input[type="text"] {
-  width: 3rem;
+.value.on {
+  border-color: var(--head);
+}
+.options .value button {
+  padding: 0 1px 0 7px;
+  border: 0;
+  background: none;
+}
+.filters .value input[type="text"] {
+  width: auto;
+  min-width: 1.4rem;
+  margin-right: 2px;
+  padding: 0 3px;
+  border: 0;
+  background: none;
+  field-sizing: content;
+}
+.value:not(.on) input {
+  color: var(--muted);
+}
+.filters .value input:hover,
+.filters .value input:focus {
+  background: var(--card);
 }
 .stepper {
   display: grid;

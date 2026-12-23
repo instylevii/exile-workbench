@@ -27,8 +27,6 @@ interface Filter {
   total: boolean;
   /** What it would be without quality: the part quality improves, then the rest. Only for totals. */
   plain: [number, number] | null;
-  /** Another line of the modifier in the filter before it. They are switched together. */
-  joined: boolean;
 }
 /** How sellers trade. */
 export type Listings = "instant" | "inPerson" | "both";
@@ -37,8 +35,6 @@ export interface Search {
   /** How many of the counted filters an item needs. */
   need: number;
   listings: Listings;
-  /** The quality the item's armour, evasion, energy shield or DPS is for, if it has any. */
-  quality: number | null;
 }
 export interface Market {
   unique: boolean;
@@ -343,11 +339,9 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
   const { filters } = search;
   const unique = report.rarity === "unique";
   const usual = report.search!;
-  /** Not a filter by itself: it changes the armour and so on that are searched for. */
-  const quality: Filter = {
-    ...{ text: "Quality", value: usual.quality, min: usual.quality, max: null, tier: null, levels: [], kind: "other" },
-    ...{ on: true, counted: false, option: true, total: false, plain: null, joined: false },
-  };
+  const quality = filters.find((filter) => filter.option && filter.text === "Quality");
+  /** The quality the armour and so on in the boxes are for. */
+  let shownQuality = quality?.value ?? 0;
   const counted = () => filters.filter((filter) => filter.on && filter.counted).length;
 
   const panel = el("section", "prices");
@@ -366,8 +360,7 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     input.type = "text";
     input.inputMode = "decimal";
     input.placeholder = "Any";
-    const name = `${end === "min" ? "Minimum" : "Maximum"}: ${filter.text}`;
-    input.setAttribute("aria-label", filter === quality ? "Quality" : name);
+    input.setAttribute("aria-label", `${end === "min" ? "Minimum" : "Maximum"}: ${filter.text}`);
     if (filter.tier) input.title = `Its tier rolls ${filter.tier[0]}-${filter.tier[1]}. Empty accepts any.`;
     const show = () => (input.value = filter[end] === null ? "" : String(filter[end]));
     show();
@@ -400,7 +393,7 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
         const value = filter[other.dataset.end as "min" | "max"];
         other.value = value === null ? "" : String(value);
       }
-      if (filter === quality) changeQuality(input);
+      if (filter === quality) changeQuality();
       // Typing in the box of one that is off means it is wanted.
       if (!filter.on && [filter.min, filter.max].join() !== before) {
         switchTo(filter, true);
@@ -429,21 +422,20 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     }),
   );
 
-  /** Works out the armour and so on again, except for a minimum the player typed. */
-  function changeQuality(input: HTMLInputElement) {
-    const before = search.quality!;
-    search.quality = Math.min(100, Math.max(0, quality.min ?? usual.quality!));
-    quality.min = search.quality;
-    input.value = String(search.quality);
+  /** Works out the armour and so on again, except for a minimum the player typed. While Quality is
+   * off, they are for the usual one. */
+  function changeQuality() {
+    const before = shownQuality;
+    shownQuality = (quality?.on ? quality.min : null) ?? quality?.value ?? 0;
     const at = (i: number, percent: number) => {
       const { value, min, plain } = usual.filters[i];
-      if (!plain || min === null || percent === usual.quality) return min;
+      if (!plain || min === null || percent === quality?.value) return min;
       const total = plain[0] * (1 + percent / 100) + plain[1];
       return Math.floor((min * total) / value! + 1e-6);
     };
     for (const [i, filter] of filters.entries()) {
       if (!filter.total || filter.min !== at(i, before)) continue;
-      filter.min = at(i, search.quality);
+      filter.min = at(i, shownQuality);
       const box = list.querySelector<HTMLInputElement>(`[data-filter="${i}"]`);
       if (box) box.value = filter.min === null ? "" : String(filter.min);
     }
@@ -457,54 +449,38 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     return [min, filter.on ? limit(filter, "max") : el("div")];
   };
 
-  /** Every line of the modifier a filter belongs to. */
-  function linesOf(filter: Filter) {
-    let first = filters.indexOf(filter);
-    while (filters[first].joined) first--;
-    const next = filters.findIndex((other, i) => i > first && !other.joined);
-    return filters.slice(first, next < 0 ? undefined : next);
-  }
-
   function switchTo(filter: Filter, on: boolean) {
-    for (const line of linesOf(filter)) line.on = on;
-    if (filter.counted) {
-      // Whatever is switched on for a unique matters.
-      search.need = unique ? counted() : Math.max(1, Math.min(search.need, counted()));
-    }
+    // Whatever is switched on for a unique matters. For others, needing all of them stays that way.
+    const all = unique || search.need >= counted();
+    filter.on = on;
+    if (filter.counted) search.need = all ? counted() : Math.max(1, Math.min(search.need, counted()));
+    if (filter === quality) changeQuality();
     drawFilters();
     showChanged();
     place.resized();
   }
 
-  function checkLabel(filter: Filter, text: string) {
+  function row(filter: Filter) {
     const box = document.createElement("input");
     box.type = "checkbox";
     box.checked = filter.on;
     box.addEventListener("change", () => switchTo(filter, box.checked));
     const label = el("label", filter.on ? "" : "off");
-    label.append(box, keyWordText(text));
-    return label;
+    label.append(box, keyWordText(filter.text));
+    return [label, ...limits(filter), tierCell(filter)];
   }
 
-  function row(filter: Filter) {
-    if (filter.joined) {
-      // Under the first line, which has the checkbox and the tier.
-      const line = keyWordText(filter.text, filter.on ? "joined" : "joined off");
-      return [line, ...limits(filter), el("div")];
-    }
-    return [checkLabel(filter, filter.text), ...limits(filter), tierCell(filter)];
-  }
-
-  /** Something about the item itself, with its minimum right after it, so a few fit on a line. */
-  function shortRow(filter: Filter) {
+  /** A button for a number about the item itself, with its minimum inside. */
+  function valueButton(filter: Filter) {
+    const node = el("div", filter.on ? "value on" : "value");
     // "Sockets 2" has its number in the box.
-    const name = filter.text.replace(/ [\d.]+%?$/, "");
-    const node = el("div");
-    const label = filter === quality ? el("span", "", name) : checkLabel(filter, name);
+    const button = el("button", "", filter.text.replace(/ [\d.]+$/, "")) as HTMLButtonElement;
+    button.type = "button";
+    button.ariaPressed = String(filter.on);
+    button.addEventListener("click", () => switchTo(filter, !filter.on));
     const min = limit(filter, "min");
-    if (!filter.on) min.classList.add("off");
     if (filter.total) min.title = `This item: ${filter.value}`;
-    node.append(label, min);
+    node.append(button, min);
     return node;
   }
 
@@ -554,18 +530,18 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     options.append(...marks.map((filter) => el("span", "badge bad", filter.text)));
     // About the item, then its modifiers by kind, in the same order as the item's own card.
     const totals = filters.filter((filter) => filter.total);
-    const line = (shown: Filter[]) => {
-      const values = el("div", "values");
-      values.append(...shown.map(shortRow));
-      return shown.length ? [el("div", "kind"), values] : [];
-    };
-    if (search.quality !== null) numbers.splice(1, 0, quality);
+    const values = el("div", "options");
+    // Armour and evasion stay together when they don't all fit on one line.
+    for (const group of [numbers, totals].filter((each) => each.length)) {
+      const together = el("div", "options");
+      together.append(...group.map(valueButton));
+      values.append(together);
+    }
     list.replaceChildren(
       sectionHeading("Search For"),
       el("div", "kind first", "Item"),
       options,
-      ...line(numbers),
-      ...line(totals),
+      ...(values.firstChild ? [el("div", "kind"), values] : []),
     );
     const mods = filters.filter((filter) => !filter.option && !filter.total);
     if (mods.length) list.append(sectionHeading("Modifiers", "Min", "Max", "Tier"));
@@ -589,7 +565,6 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
       filters: filters.map(({ on, min, max }) => [on, min, max]),
       need: search.need,
       listings: search.listings,
-      quality: search.quality,
     },
   });
   /** The search the results are for. */
