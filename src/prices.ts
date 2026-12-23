@@ -387,13 +387,31 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     return option;
   }
 
+  /** Only finds items of the same rarity while it is pressed. Shows just the rarity, such as "Rare". */
+  function rarityButton(filter: Filter) {
+    const button = el("button", "", filter.text.replace("Rarity: ", "")) as HTMLButtonElement;
+    button.type = "button";
+    button.setAttribute("aria-label", filter.text);
+    const show = () => {
+      button.ariaPressed = String(filter.on);
+      button.classList.toggle("off", !filter.on);
+    };
+    show();
+    button.addEventListener("click", () => {
+      filter.on = !filter.on;
+      show();
+    });
+    return button;
+  }
+
   function drawFilters() {
     const options = el("div", "options");
     options.append(listingsOption());
     for (const filter of filters.filter((filter) => filter.option)) {
       const option = el("div");
       if (filter.value !== null) option.append(el("span", "", filter.text), limit(filter, "min", true));
-      else if (/^(Base|Rarity): /.test(filter.text)) option.append(row(filter)[0]);
+      else if (filter.text.startsWith("Base: ")) option.append(row(filter)[0]);
+      else if (filter.text.startsWith("Rarity: ")) option.append(rarityButton(filter));
       else option.append(el("span", "bad", filter.text)); // such as Corrupted
       options.append(option);
     }

@@ -11,7 +11,7 @@
 - Price checks only look at instant buyout listings unless you choose otherwise. **Listings** in **Settings** changes that to in-person listings or both, and so does a click on **Instant Buyout** in a price check, for that search only.
 - Price checks on normal items start with their implicits, such as a belt's charm slots.
 - Price checks leave out corrupted, mirrored, sanctified and fractured items, unless yours is one.
-- Price checks only look at items of the same rarity, so magic items no longer lower the price of a normal one. Uncheck **Rarity** to include the others. Normal items also start with their exact base.
+- Price checks only look at items of the same rarity, so magic items no longer lower the price of a normal one. Click the item's rarity, such as **Rare**, to include the others. Normal items also start with their exact base.
 - Windows now shows InstyleVII as the publisher in **Startup apps**, **Installed apps** and Task Manager, instead of "github".
 
 ## 0.3.0

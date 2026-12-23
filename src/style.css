@@ -181,7 +181,8 @@ button:disabled {
 button:hover:enabled {
   background: var(--hover);
 }
-button[aria-current="true"] {
+button[aria-current="true"],
+button[aria-pressed="true"] {
   border-color: var(--head);
 }
 :focus-visible {

@@ -30,10 +30,12 @@ test("a listing shows its item like every other view", async ({ app: { overlay }
 
 test("a normal item is only compared with normal ones", async ({ app: { overlay }, sites }) => {
   copy(normalBelt);
-  const box = overlay.getByLabel("Rarity: Normal");
-  await expect(box).toBeChecked();
+  const button = overlay.getByRole("button", { name: "Rarity: Normal" });
+  await expect(button).toHaveText("Normal");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
   await expect(overlay.locator(".estimate")).toBeVisible();
-  await box.uncheck();
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "false");
   await overlay.getByRole("button", { name: "Search", exact: true }).click();
   await expect.poll(() => sites.queries.length).toBe(2);
   const rarity = (query) => query.filters.type_filters.filters.rarity.option;
