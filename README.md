@@ -4,8 +4,6 @@
 
 A desktop companion for Path of Exile 2. It evaluates items as you find them and keeps your gear and build information in one place.
 
-<img src="docs/overlay.png" width="420" alt="The overlay comparing a helmet with the one equipped, with its modifiers and their tiers listed below.">
-
 ## Features
 
 - **Item comparison:** see how an item compares with your equipped gear.
