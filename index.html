@@ -30,11 +30,22 @@
       <section id="settings" hidden>
         <div class="columns">
           <div class="panel">
-            <h2>Your Build</h2>
-            <div class="row">
-              <span>Current Build <small id="build"></small></span>
-              <button type="button" id="stop-build">Remove Build</button>
+            <h2>Characters</h2>
+            <div class="row" id="character-row" hidden>
+              <span><span id="character-name">Character</span> <small id="build"></small></span>
+              <select id="character" aria-labelledby="character-name">
+                <button type="button"><selectedcontent></selectedcontent></button>
+              </select>
             </div>
+            <form id="add-character" hidden>
+              <label for="new-character">Name</label>
+              <div class="field">
+                <input id="new-character" type="text" maxlength="40" autocomplete="off" spellcheck="false" />
+                <button type="submit" disabled>Add</button>
+                <button type="button" id="cancel-character">Cancel</button>
+              </div>
+              <p id="add-message" role="status" hidden></p>
+            </form>
             <form id="import">
               <label for="code">Import Code</label>
               <div class="field">
@@ -128,12 +139,13 @@
             <h2>Data and Integrations</h2>
             <div class="row tall">
               <span>Data Folder
-                <small>Where the app keeps your gear and build data. Point an AI assistant like Claude or Gemini here for help with upgrades and build planning.</small>
+                <small>Stores your characters. Open it in an AI assistant, such as Claude or Gemini, for help with your build.</small>
+                <small id="folder"></small>
                 <small id="no-folder" class="bad" hidden>Data folder not found.</small>
               </span>
               <div class="buttons">
+                <button type="button" id="open-folder">Open Folder</button>
                 <button type="button" id="choose-folder">Choose Folder…</button>
-                <button type="button" id="own-folder">Use Default</button>
               </div>
             </div>
           </div>

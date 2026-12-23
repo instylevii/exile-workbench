@@ -1,3 +1,4 @@
+mod characters;
 mod data;
 mod import;
 mod ninja;
@@ -7,6 +8,7 @@ mod titlebar;
 mod updates;
 mod windows;
 
+use characters::Character;
 use serde::Serialize;
 use settings::{Mode, Settings, Theme};
 use std::path::{Path, PathBuf};
@@ -23,21 +25,19 @@ const POLL: Duration = Duration::from_millis(150);
 const GAME_POLL: Duration = Duration::from_secs(1);
 const INPUT_POLL: Duration = Duration::from_millis(15);
 
-/// The imported build. Keeps the last good copy if the file can't be read.
+/// The build of the character being played.
 #[derive(Default)]
 struct Synced {
     build: Option<Arc<Build>>,
-    /// The file and time it was read from, to notice a new import.
-    version: Option<(PathBuf, SystemTime)>,
+    saved: Option<SystemTime>,
     error: Option<String>,
 }
 
 impl Synced {
     /// When the build was saved, in milliseconds since 1970.
     fn saved(&self) -> u64 {
-        self.version
-            .as_ref()
-            .and_then(|(_, t)| t.duration_since(UNIX_EPOCH).ok())
+        self.saved
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_millis() as u64)
     }
 }
@@ -45,6 +45,7 @@ impl Synced {
 struct App {
     settings: Mutex<Settings>,
     settings_file: PathBuf,
+    default_folder: PathBuf,
     synced: Mutex<Synced>,
     /// Where the cursor was when the last item was copied.
     cursor: Mutex<(i32, i32)>,
@@ -67,20 +68,12 @@ impl App {
 
     /// The build with any items equipped since it was made.
     fn build(&self) -> Option<Build> {
-        let (build, saved) = {
-            let synced = self.synced.lock().unwrap();
-            (synced.build.clone()?, synced.saved())
-        };
+        let build = self.synced.lock().unwrap().build.clone()?;
         let build = Build::clone(&build);
-        let Ok(folder) = data_folder(self) else {
+        let Ok(folder) = character_folder(self) else {
             return Some(build);
         };
-        let swapped = self.settings().swapped;
-        let slots = if swapped.build_saved == saved {
-            swapped.slots
-        } else {
-            vec![]
-        };
+        let slots = data::changed_slots(&folder);
         Some(data::with_saved_gear(build, &folder, &slots))
     }
 }
@@ -89,6 +82,7 @@ impl App {
 #[serde(rename_all = "camelCase")]
 struct Status {
     settings: Settings,
+    data_folder: PathBuf,
     data_folder_ok: bool,
     /// Items are only read while this is true.
     game_active: bool,
@@ -96,6 +90,11 @@ struct Status {
     build_summary: Option<String>,
     build_error: Option<String>,
     build_saved: u64,
+    /// Slots changed in the app since the build was imported.
+    changed_slots: Vec<String>,
+    characters: Vec<Character>,
+    /// The id of the one being played.
+    character: Option<String>,
     /// Nothing is set up yet.
     is_new: bool,
     version: String,
@@ -111,9 +110,34 @@ fn data_folder(state: &App) -> Result<PathBuf, String> {
             Err("Data folder not found.".into())
         };
     }
-    let own = state.settings_file.with_file_name("data");
-    std::fs::create_dir_all(own.join("notes")).map_err(|e| format!("Unable to save gear: {e}"))?;
-    Ok(own)
+    // Also puts it back if it was deleted.
+    if !data::is_set_up(&state.default_folder) {
+        data::set_up(&state.default_folder)?;
+    }
+    Ok(state.default_folder.clone())
+}
+
+/// The data folder until the player chooses another, somewhere easy to find.
+fn default_folder(settings_file: &Path) -> PathBuf {
+    let documents = match std::env::var_os("EXILE_WORKBENCH_CONFIG") {
+        // Tests get a folder of their own, next to their settings.
+        Some(folder) => Some(PathBuf::from(folder).join("Documents")),
+        None => windows::documents(),
+    };
+    match documents {
+        Some(folder) => folder.join("Exile Workbench"),
+        None => own_folder(settings_file),
+    }
+}
+
+/// Where versions up to 0.3.0 kept gear if no folder was chosen.
+fn own_folder(settings_file: &Path) -> PathBuf {
+    settings_file.with_file_name("data")
+}
+
+/// Where the character being played is.
+fn character_folder(state: &App) -> Result<PathBuf, String> {
+    Ok(characters::active_folder(&data_folder(state)?))
 }
 
 /// Tells the window to load everything again.
@@ -124,48 +148,82 @@ fn changed(app: &AppHandle) {
 /// Keeps `notes/current-build.md` in step with the build and equipped items.
 fn update_summary(state: &App) -> Result<(), String> {
     match state.build() {
-        Some(build) => data::write_summary(&data_folder(state)?, &build),
+        Some(build) => data::write_summary(&character_folder(state)?, &build),
         None => Ok(()),
     }
 }
 
-fn read_build(file: &Path) -> Result<(Build, SystemTime), String> {
+fn read_build(file: &Path) -> Result<(Build, String, SystemTime), String> {
     let problem = |e: std::io::Error| format!("Unable to read {}: {e}", file.display());
     let saved = std::fs::metadata(file)
         .and_then(|m| m.modified())
         .map_err(problem)?;
-    let build = workbench_core::parse_build(&std::fs::read_to_string(file).map_err(problem)?)?;
-    Ok((build, saved))
+    let xml = std::fs::read_to_string(file).map_err(problem)?;
+    Ok((workbench_core::parse_build(&xml)?, xml, saved))
 }
 
-/// Loads the imported build if it is new.
-fn sync_build(app: &AppHandle) {
-    let state = app.state::<App>();
-    let Some(file) = state.settings().pob_build else {
-        *state.synced.lock().unwrap() = Synced::default();
-        return;
+/// Brings what versions up to 0.3.0 saved to where it is kept now. The old files stay.
+fn upgrade(state: &App) -> Result<(), String> {
+    let own = own_folder(&state.settings_file);
+    let chosen = state.settings().data_folder;
+    // Only the first time, or characters the player deleted would come back.
+    let is_first = chosen.is_none() && !data::is_set_up(&state.default_folder);
+    move_build(state, &chosen.unwrap_or_else(|| own.clone()))?;
+    if is_first {
+        // Before the folder counts as set up, so that it is tried again if this fails.
+        characters::copy_all(&own, &state.default_folder)?;
+        data::set_up(&state.default_folder)?;
+    }
+    Ok(())
+}
+
+/// Versions up to 0.3.0 kept the build next to the settings, or followed a PoB2 save file. Puts a
+/// copy in the data folder. It keeps the file's date, which Settings shows.
+fn move_build(state: &App, root: &Path) -> Result<(), String> {
+    let mut settings = state.settings();
+    let Some(old) = settings.pob_build.take() else {
+        return Ok(());
     };
-    let saved = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
-    {
-        let mut synced = state.synced.lock().unwrap();
-        if saved.is_some() && synced.version == saved.map(|s| (file.clone(), s)) {
-            synced.error = None;
-            return;
+    if state.settings().data_folder.is_some() && !data::is_valid(root) {
+        return Err("Data folder not found.".into()); // tried again next time
+    }
+    if let Ok((build, _, saved)) = read_build(&old) {
+        let folder = characters::active_or_new(root, &build.class)?;
+        data::adopt_build(&folder, &old)?;
+        let saved = saved
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        if u128::from(settings.swapped.build_saved) == saved {
+            data::set_changed_slots(&folder, &settings.swapped.slots)?;
         }
     }
-    match read_build(&file) {
-        Ok((build, saved)) => {
-            *state.synced.lock().unwrap() = Synced {
+    settings.swapped = Default::default();
+    settings.save(&state.settings_file)?;
+    *state.settings.lock().unwrap() = settings;
+    Ok(())
+}
+
+/// Loads the build of the character being played.
+fn reload_build(state: &App) {
+    let file = character_folder(state).map(|folder| data::build_file(&folder));
+    let new = match file {
+        Ok(file) if file.is_file() => match read_build(&file) {
+            Ok((build, _, saved)) => Synced {
                 build: Some(Arc::new(build)),
-                version: Some((file, saved)),
+                saved: Some(saved),
                 error: None,
-            };
-            // Only the AI assistants use the summary, so a problem with it isn't fatal.
-            if let Err(e) = update_summary(&state) {
-                eprintln!("{e}");
-            }
-        }
-        Err(error) => state.synced.lock().unwrap().error = Some(error),
+            },
+            Err(error) => Synced {
+                error: Some(error),
+                ..Synced::default()
+            },
+        },
+        _ => Synced::default(),
+    };
+    *state.synced.lock().unwrap() = new;
+    // Only AI assistants use the summary, so a problem with it isn't fatal.
+    if let Err(e) = update_summary(state) {
+        eprintln!("{e}");
     }
 }
 
@@ -213,7 +271,7 @@ fn on_copied(app: &AppHandle, text: &str) {
         return; // nothing to show
     }
     // Without a data folder there is still a report, just nothing to compare with.
-    let folder = data_folder(&state).unwrap_or_default();
+    let folder = character_folder(&state).unwrap_or_default();
     let Some(mut report) = data::check_item(&folder, state.build().as_ref(), text) else {
         return;
     };
@@ -290,52 +348,88 @@ fn get_status(app: AppHandle, state: State<App>) -> Status {
     };
     let settings = state.settings();
     let folder = data_folder(&state);
+    let characters = folder.as_ref().map(|f| characters::list(f));
+    let characters = characters.unwrap_or_default();
+    let chosen = settings.data_folder.clone();
     Status {
         build_summary: build.map(|b| format!("Level {} {}", b.level, b.class)),
         build_error,
         build_saved,
-        is_new: settings.pob_build.is_none() && folder.as_ref().is_ok_and(|f| !data::has_gear(f)),
+        changed_slots: character_folder(&state)
+            .map(|f| data::changed_slots(&f))
+            .unwrap_or_default(),
+        is_new: folder.is_ok() && characters.is_empty(),
+        character: folder.as_ref().ok().and_then(|f| characters::active(f)),
+        characters,
         version: app.package_info().version.to_string(),
         update: state.update.lock().unwrap().clone(),
         settings,
         data_folder_ok: folder.is_ok(),
+        data_folder: chosen.unwrap_or_else(|| state.default_folder.clone()),
         game_active: can_read_items(),
     }
 }
 
 #[tauri::command]
 fn save_settings(app: AppHandle, state: State<App>, mut settings: Settings) -> Result<(), String> {
-    if let Some(folder) = &settings.data_folder {
-        if !data::is_valid(folder) {
-            return Err(
-                "That folder has no \"notes\" folder inside. Create one, or choose another folder."
-                    .into(),
-            );
-        }
+    // These have their own ways to change.
+    let old = state.settings();
+    settings.data_folder = old.data_folder;
+    settings.pob_build = old.pob_build;
+    settings.swapped = old.swapped;
+    apply_settings(&app, settings)
+}
+
+/// Moves to another data folder and gets it ready. Choosing the same one again adds what an AI
+/// assistant needs, if it isn't there.
+#[tauri::command]
+fn choose_folder(app: AppHandle, state: State<App>, folder: PathBuf) -> Result<(), String> {
+    if !folder.is_dir() {
+        return Err("Data folder not found.".into());
     }
-    if let Some(file) = &settings.pob_build {
-        read_build(file)?;
+    std::fs::create_dir_all(folder.join("characters"))
+        .map_err(|e| format!("Unable to save {}: {e}", folder.display()))?;
+    if let Ok(current) = data_folder(&state) {
+        characters::copy_all(&current, &folder)?;
     }
-    settings.swapped = state.settings().swapped; // only change_slots() changes this
-    let folder_changed = settings.data_folder != state.settings().data_folder;
-    if folder_changed {
-        // A slot without an item would count as emptied, but the new folder just may not have it.
-        let folder = settings.data_folder.clone().unwrap_or_default();
-        let slots = &mut settings.swapped.slots;
-        slots.retain(|slot| data::has_item(&folder, slot));
-    }
+    data::set_up(&folder)?;
+    let mut settings = state.settings();
+    settings.data_folder = Some(folder).filter(|f| *f != state.default_folder);
     apply_settings(&app, settings)?;
-    if folder_changed {
-        state.synced.lock().unwrap().version = None; // write the summary there too
-    }
-    sync_build(&app);
+    reload_build(&state);
+    changed(&app);
     Ok(())
+}
+
+#[tauri::command]
+fn add_character(app: AppHandle, state: State<App>, name: String) -> Result<(), String> {
+    characters::add(&data_folder(&state)?, &name)?;
+    reload_build(&state);
+    changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn choose_character(app: AppHandle, state: State<App>, id: String) -> Result<(), String> {
+    characters::choose(&data_folder(&state)?, &id)?;
+    reload_build(&state);
+    changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn open_data_folder(state: State<App>) -> Result<(), String> {
+    if windows::open_folder(&data_folder(&state)?) {
+        Ok(())
+    } else {
+        Err("Data folder not found.".into())
+    }
 }
 
 #[tauri::command]
 fn get_gear(state: State<App>) -> Result<Vec<data::GearSlot>, String> {
     let original = state.synced.lock().unwrap().build.clone();
-    let folder = data_folder(&state)?;
+    let folder = character_folder(&state)?;
     Ok(data::gear(
         &folder,
         state.build().as_ref(),
@@ -346,19 +440,15 @@ fn get_gear(state: State<App>) -> Result<Vec<data::GearSlot>, String> {
 /// Notes which slots changed since the build was made. Does nothing without a build.
 fn change_slots(app: &AppHandle, change: impl Fn(&mut Vec<String>)) -> Result<(), String> {
     let state = app.state::<App>();
-    let mut settings = state.settings();
-    if settings.pob_build.is_none() {
-        return Ok(());
+    let folder = character_folder(&state)?;
+    if data::build_file(&folder).is_file() {
+        let mut slots = data::changed_slots(&folder);
+        change(&mut slots);
+        data::set_changed_slots(&folder, &slots)?;
+        update_summary(&state)?;
     }
-    let saved = state.synced.lock().unwrap().saved();
-    let swapped = &mut settings.swapped;
-    if swapped.build_saved != saved {
-        swapped.build_saved = saved;
-        swapped.slots.clear();
-    }
-    change(&mut swapped.slots);
-    apply_settings(app, settings)?;
-    update_summary(&state)
+    changed(app);
+    Ok(())
 }
 
 fn slot_changed(app: &AppHandle, slot: &str) -> Result<(), String> {
@@ -371,14 +461,18 @@ fn slot_changed(app: &AppHandle, slot: &str) -> Result<(), String> {
 
 #[tauri::command]
 fn equip(app: AppHandle, state: State<App>, slot: String, text: String) -> Result<(), String> {
-    data::equip(&data_folder(&state)?, &slot, &text)?;
+    data::equip(
+        &characters::active_or_unnamed(&data_folder(&state)?)?,
+        &slot,
+        &text,
+    )?;
     slot_changed(&app, &slot)
 }
 
 /// Empties a slot. Returns the text of the item that was saved for it, if any.
 #[tauri::command]
 fn unequip(app: AppHandle, state: State<App>, slot: String) -> Result<Option<String>, String> {
-    let text = data::unequip(&data_folder(&state)?, &slot)?;
+    let text = data::unequip(&character_folder(&state)?, &slot)?;
     slot_changed(&app, &slot)?;
     Ok(text)
 }
@@ -592,18 +686,25 @@ pub fn run() {
     open_to_tests(context.config_mut());
     let settings_file = settings_file(&context.config().identifier);
 
+    // Must be ready before the pages load, because they ask for it straight away.
+    let state = App {
+        settings: Mutex::new(Settings::load(&settings_file)),
+        default_folder: default_folder(&settings_file),
+        settings_file,
+        synced: Mutex::default(),
+        cursor: Mutex::new((0, 0)),
+        popup_id: AtomicU64::new(0),
+        menu_at: Mutex::default(),
+        keyboard_from: Mutex::new(0),
+        update: Mutex::default(),
+    };
+    if let Err(e) = upgrade(&state) {
+        eprintln!("{e}");
+    }
+    reload_build(&state);
+
     tauri::Builder::default()
-        // Must be ready before the pages load, because they ask for it straight away.
-        .manage(App {
-            settings: Mutex::new(Settings::load(&settings_file)),
-            settings_file,
-            synced: Mutex::default(),
-            cursor: Mutex::new((0, 0)),
-            popup_id: AtomicU64::new(0),
-            menu_at: Mutex::default(),
-            keyboard_from: Mutex::new(0),
-            update: Mutex::default(),
-        })
+        .manage(state)
         .manage(titlebar::SnapArea::default())
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             open_main(app)
@@ -617,6 +718,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_status,
             save_settings,
+            choose_folder,
+            open_data_folder,
+            add_character,
+            choose_character,
             get_gear,
             equip,
             unequip,
@@ -655,13 +760,6 @@ pub fn run() {
             if !std::env::args().any(|a| a == "--minimized") {
                 open_main(&handle);
             }
-            let state = handle.state::<App>();
-            let mut settings = state.settings();
-            if import::adopt_save_file(&mut settings, &state.imported_build()) {
-                let _ = apply_settings(&handle, settings);
-            }
-            sync_build(&handle);
-            changed(&handle); // the page may have asked before the build was loaded
             watch_clipboard(handle.clone());
             watch_game(handle.clone());
             updates::watch(handle);

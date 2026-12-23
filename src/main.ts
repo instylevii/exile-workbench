@@ -8,7 +8,6 @@ import { plainCard, type Report, reportCard } from "./report";
 
 interface Settings {
   dataFolder: string | null;
-  pobBuild: string | null;
   mode: "popup" | "both" | "window";
   compare: boolean;
   priceCheck: boolean;
@@ -20,16 +19,21 @@ interface Settings {
   lowestRoll: string;
   account: string;
   checkUpdates: boolean;
-  swapped: { buildSaved: number; slots: string[] };
 }
 interface Status {
   settings: Settings;
   dataFolderOk: boolean;
+  dataFolder: string;
+  characters: { id: string; name: string }[];
+  /** The id of the one being played. */
+  character: string | null;
   gameActive: boolean;
   buildSummary: string | null;
   buildError: string | null;
   /** Milliseconds since 1970. */
   buildSaved: number;
+  /** Changed in the app since the build was imported. */
+  changedSlots: string[];
   isNew: boolean;
   version: string;
   update: string | null;
@@ -63,6 +67,7 @@ const league = $<HTMLSelectElement>("#league");
 const listings = $<HTMLSelectElement>("#listings");
 const lowestRoll = $<HTMLSelectElement>("#lowest-roll");
 const account = $<HTMLInputElement>("#account");
+const character = $<HTMLSelectElement>("#character");
 
 let settings: Settings;
 
@@ -266,14 +271,42 @@ function addReport(report: Report) {
 }
 
 function describeBuild(status: Status) {
-  const { pobBuild, swapped } = status.settings;
-  if (!pobBuild) return "None";
   if (status.buildError) return status.buildError;
-  if (!status.buildSummary) return "Loading…";
+  if (!status.buildSummary) return "None";
   const date = new Date(status.buildSaved).toLocaleDateString(undefined, { dateStyle: "medium" });
-  const changes = swapped.buildSaved === status.buildSaved ? swapped.slots.map(slotLabel) : [];
+  const changes = status.changedSlots.map(slotLabel);
   const since = changes.length ? ` Changed since: ${changes.join(", ")}.` : "";
   return `${status.buildSummary}, ${date}.${since}`;
+}
+
+/** The list's last option. No character can have this name. */
+const NEW = ":new";
+/** Asks for a new character's name. Hidden until it is needed. */
+const addForm = $("#add-character");
+const newCharacter = $<HTMLInputElement>("#new-character");
+const addButton = $<HTMLButtonElement>("#add-character button[type=submit]");
+const addMessage = $("#add-message");
+
+function askName(ask: boolean) {
+  addForm.hidden = !ask;
+  $("#import").hidden = ask; // it would import to the old one
+  newCharacter.value = "";
+  addButton.disabled = true;
+  say("", false, addMessage);
+  if (ask) newCharacter.focus();
+}
+
+/** The character shown last, to notice a switch. Undefined until the first one is known. */
+let playing: string | null | undefined;
+
+function showCharacters({ characters, character: id }: Status) {
+  character.length = 0; // removes the options, but not the button
+  character.append(...characters.map((c) => new Option(c.name, c.id)), new Option("New Character…", NEW));
+  character.value = addForm.hidden ? (id ?? "") : NEW;
+  $("#character-row").hidden = !characters.length;
+  // Another character's items must not be put back on this one.
+  if (id !== playing) removed.clear();
+  playing = id;
 }
 
 function applyAppearance() {
@@ -294,11 +327,12 @@ async function refresh() {
   applyAppearance();
   showWatching(status.gameActive);
   $("#no-folder").hidden = status.dataFolderOk;
-  $("#own-folder").hidden = !settings.dataFolder;
+  $("#open-folder").hidden = !status.dataFolderOk;
+  $("#folder").textContent = status.dataFolder;
+  showCharacters(status);
   const build = $("#build");
   build.textContent = describeBuild(status);
   build.className = status.buildError ? "bad" : "muted";
-  $("#stop-build").hidden = !settings.pobBuild;
   if (!gear.hidden) await loadGear();
   textSize.value = settings.textSize;
   theme.value = settings.theme;
@@ -357,11 +391,46 @@ autostart.addEventListener("change", () =>
 $("#choose-folder").addEventListener("click", () =>
   attempt(async () => {
     const folder = await open({ directory: true, title: "Choose your data folder" });
-    if (folder) await save({ dataFolder: folder });
+    if (!folder) return;
+    await invoke("choose_folder", { folder });
+    await refresh();
+    say("Settings saved.");
   }),
 );
 
-$("#own-folder").addEventListener("click", () => attempt(() => save({ dataFolder: null })));
+$("#open-folder").addEventListener("click", () => attempt(() => invoke("open_data_folder")));
+
+character.addEventListener("change", () =>
+  attempt(async () => {
+    askName(character.value === NEW);
+    if (character.value === NEW) return;
+    const { text } = character.selectedOptions[0];
+    try {
+      await invoke("choose_character", { id: character.value });
+    } finally {
+      await refresh(); // put the list back if it was refused
+    }
+    say(`Switched to ${text}.`);
+  }),
+);
+newCharacter.addEventListener("input", () => {
+  addButton.disabled = !newCharacter.value.trim();
+  say("", false, addMessage);
+});
+$("#cancel-character").addEventListener("click", () => {
+  askName(false);
+  void attempt(async () => void (await refresh())); // puts the list back
+});
+addForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void attempt(async () => {
+    const name = newCharacter.value.trim();
+    await invoke("add_character", { name });
+    askName(false);
+    await refresh();
+    say(`${name} added. Import a build for this character.`, false, importMessage);
+  }, addMessage);
+});
 
 const code = $<HTMLInputElement>("#code");
 const codeStatus = $("#code-status");
@@ -416,7 +485,6 @@ $("#import").addEventListener("submit", async (event) => {
   }, importMessage);
   importButton.disabled = !code.value; // a failed download can be tried again
 });
-$("#stop-build").addEventListener("click", () => attempt(() => save({ pobBuild: null })));
 
 const checkButton = $<HTMLButtonElement>("#check-now");
 const install = $<HTMLButtonElement>("#install-update");

@@ -195,7 +195,8 @@ main {
   padding: 0 8px 8px;
 }
 #message,
-#import-message {
+#import-message,
+#add-message {
   margin: 0 8px 8px;
   padding: 6px 10px;
   border-left: 3px solid var(--head);
@@ -272,7 +273,8 @@ button.busy:disabled {
   font-size: 0.87rem;
 }
 #message.error,
-#import-message.error {
+#import-message.error,
+#add-message.error {
   border-color: var(--bad);
 }
 /* As many columns as fit, so a wide window is used. Items stay in order across the rows,
@@ -333,7 +335,8 @@ textarea {
 .panel > :first-child {
   margin-top: 0;
 }
-#settings #import-message {
+#settings #import-message,
+#settings #add-message {
   margin: 8px 0 0;
 }
 #settings p,
@@ -394,7 +397,8 @@ small,
 small.bad {
   color: var(--bad);
 }
-#import {
+#import,
+#add-character {
   padding: 8px 0;
 }
 .field {
@@ -402,7 +406,8 @@ small.bad {
   gap: 6px;
   margin-top: 6px;
 }
-#code {
+#code,
+#new-character {
   flex: 1;
   min-width: 0;
 }

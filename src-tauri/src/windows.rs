@@ -2,8 +2,12 @@
 //! Tauri's own show() can activate a window, so visibility goes through Win32 here.
 //! Don't mix these with WebviewWindow::show/hide: Tauri would lose track of the state.
 
+use std::ffi::{OsStr, OsString};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, PhysicalPosition, WebviewWindow};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT, RECT};
+use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
 };
@@ -11,7 +15,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_ESCAPE, VK_LBUTTON,
     VK_RBUTTON,
 };
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsIconic, PeekMessageW, SetForegroundWindow, SetWindowLongPtrW,
@@ -100,17 +104,37 @@ pub fn take_keyboard(window: &WebviewWindow) {
 /// Opens a web address in the default browser. Never pass it anything but a full https address:
 /// Windows would run a file or program instead.
 pub fn open_in_browser(address: &str) -> bool {
-    if !address.starts_with("https://") {
-        return false;
+    address.starts_with("https://") && shell("open", address.as_ref())
+}
+
+/// Shows a folder in File Explorer. "explore" fails for anything else, so it can't run a file.
+pub fn open_folder(folder: &Path) -> bool {
+    folder.is_dir() && shell("explore", folder.as_os_str())
+}
+
+/// The player's Documents folder, which may be in OneDrive.
+pub fn documents() -> Option<PathBuf> {
+    let mut found = std::ptr::null_mut();
+    unsafe {
+        let result = SHGetKnownFolderPath(&FOLDERID_Documents, 0, std::ptr::null_mut(), &mut found);
+        let path = (result == 0).then(|| {
+            let length = (0..).take_while(|&i| *found.add(i) != 0).count();
+            OsString::from_wide(std::slice::from_raw_parts(found, length)).into()
+        });
+        CoTaskMemFree(found.cast());
+        path
     }
-    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (open, address) = (wide("open"), wide(address));
+}
+
+fn shell(action: &str, target: &OsStr) -> bool {
+    let wide = |text: &OsStr| text.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let (action, target) = (wide(action.as_ref()), wide(target));
     let none = std::ptr::null();
     let result = unsafe {
         ShellExecuteW(
             std::ptr::null_mut(),
-            open.as_ptr(),
-            address.as_ptr(),
+            action.as_ptr(),
+            target.as_ptr(),
             none,
             none,
             SW_SHOWNORMAL,

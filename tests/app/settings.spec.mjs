@@ -18,7 +18,7 @@ test("settings are saved", async ({ app: { main, tab, saved } }) => {
 test("the data folder button lines up with its name", async ({ app: { main, tab } }) => {
   await tab("settings");
   await expect(main.locator("#no-folder")).toBeHidden();
-  await main.locator("#choose-folder").scrollIntoViewIfNeeded();
+  await main.locator("#open-folder").scrollIntoViewIfNeeded();
   const middle = async (locator) => {
     const { y, height } = await locator.boundingBox();
     return y + height / 2;
@@ -29,7 +29,7 @@ test("the data folder button lines up with its name", async ({ app: { main, tab 
     const { y, height } = range.getBoundingClientRect();
     return y + height / 2;
   });
-  expect(Math.abs((await middle(main.locator("#choose-folder"))) - name)).toBeLessThan(3);
+  expect(Math.abs((await middle(main.locator("#open-folder"))) - name)).toBeLessThan(3);
 });
 
 test.describe("with a data folder that is gone", () => {

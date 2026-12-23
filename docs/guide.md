@@ -30,7 +30,13 @@ Paste one of the following into **Settings** → **Import Code**:
 | Mobalytics                                                        | The Path of Building code, if the build page provides one               |
 | Maxroll                                                           | Import the link in Path of Building 2, then paste the code it generates |
 
-Import the build again whenever it changes.
+Import the build again whenever it changes. This replaces the character's current build.
+
+### Characters
+
+The first build you import creates a character named after its class. To add another, select **New Character…** under **Character** in **Settings**, enter a name, then import that character's build. Use the same list to switch between them. Each has its own build and gear.
+
+To rename or delete a character, rename or delete its folder in the data folder.
 
 ## Item Comparison
 
@@ -80,13 +86,21 @@ Point to a listing to view the full item, or select **Open in Browser** to conti
 
 ## Data Folder
 
-Gear and build data are stored in a private folder by default. To share them with an AI assistant, choose the folder it works in under **Settings** → **Data and Integrations**. The folder must contain a `notes` folder.
+Characters are stored in `Exile Workbench` in Documents. **Open Folder** under **Settings** → **Data and Integrations** shows the folder, and **Choose Folder…** changes it. If the new folder has no characters, yours are copied there.
 
-| File                     | Purpose                                                                                  |
-| ------------------------ | ---------------------------------------------------------------------------------------- |
-| `notes/gear/`            | Equipped items, one file for each slot                                                   |
-| `notes/current-build.md` | A summary of the imported build, for the assistant to read                               |
-| `notes/character.md`     | Optional. Resistance totals to use when no build is imported. The app does not change it |
+To use an AI assistant, open the folder in one that works with folders, such as Claude Code or Antigravity. The app adds instructions for the assistant and never changes existing files.
+
+Each character has a folder in `characters`:
+
+| File                      | Purpose                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------------- |
+| `notes/current-build.xml` | The imported build. Path of Building 2 can open it                                       |
+| `notes/current-build.md`  | A summary of the build and gear, for the assistant to read                               |
+| `notes/gear/`             | Equipped items, one file for each slot                                                   |
+| `notes/character.md`      | Optional. Resistance totals to use when no build is imported. The app does not change it |
+| `guides/`                 | Build guides you add, for the assistant to read                                          |
+
+If you chose a folder in version 0.3.0 or earlier, your first character stays directly in it. To add the instructions for an assistant, choose the folder again.
 
 Resistance totals use this format:
 

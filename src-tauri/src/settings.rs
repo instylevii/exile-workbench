@@ -37,8 +37,8 @@ pub enum TextSize {
     Large,
 }
 
-/// Slots changed since the build was made, by clicking "Set as". Their items are in
-/// `notes/gear/`. They only count for the version of the build they were added to.
+/// Slots changed since the build was made, as versions up to 0.3.0 kept them. They only count for
+/// the version of the build they were added to. Now `data::changed_slots`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Swapped {
@@ -46,13 +46,21 @@ pub struct Swapped {
     pub slots: Vec<String>,
 }
 
+impl Swapped {
+    fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     /// Where gear is saved. The app's own folder if this isn't set.
     pub data_folder: Option<PathBuf>,
-    /// The imported build, to take gear and resistances from.
+    /// The build imported by 0.3.0 or earlier, until `move_build` puts it in the data folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub pob_build: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Swapped::is_empty")]
     pub swapped: Swapped,
     pub mode: Mode,
     /// Compare copied items with the player's gear.

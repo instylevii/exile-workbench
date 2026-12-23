@@ -1,0 +1,7 @@
+# Your characters stay on this PC.
+/characters/*
+!/characters/README.md
+
+# Secrets
+.env
+.env.*

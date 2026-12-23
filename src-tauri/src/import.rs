@@ -1,34 +1,12 @@
 //! Imports a build from an import code, or a link to one on pobb.in or poe.ninja.
 
-use crate::settings::Settings;
-use crate::App;
-use std::fs;
-use std::path::{Path, PathBuf};
+use crate::{characters, data, App};
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
 use workbench_core::{decode_code, link_address, parse_build, Build};
 
 /// Real import codes are well under this.
 const MAX_CODE: usize = 2 * 1024 * 1024;
-
-impl App {
-    /// Where the imported build is kept.
-    pub fn imported_build(&self) -> PathBuf {
-        self.settings_file.with_file_name("imported-build.xml")
-    }
-}
-
-/// Versions up to 0.1.3 could follow a PoB2 save file. Keeps a copy of it as the imported
-/// build. The copy has the same date, so items added with "Set as" still count.
-pub fn adopt_save_file(settings: &mut Settings, imported: &Path) -> bool {
-    match &settings.pob_build {
-        Some(file) if file != imported && fs::copy(file, imported).is_ok() => {
-            settings.pob_build = Some(imported.into());
-            true
-        }
-        _ => false,
-    }
-}
 
 /// A server for tests to use instead of the real sites. Released builds never have one.
 fn stand_in() -> Option<String> {
@@ -131,53 +109,14 @@ pub async fn import_build(app: AppHandle, text: String) -> Result<(), String> {
     if let Pasted::Link(site, address) = &pasted {
         pasted = unpack(&download(site, address).await?)?;
     }
-    let Pasted::Build(xml, _) = pasted else {
+    let Pasted::Build(xml, build) = pasted else {
         return Err("Invalid build link.".into());
     };
 
     let state = app.state::<App>();
-    let file = state.imported_build();
-    if let Some(folder) = file.parent() {
-        fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    }
-    fs::write(&file, xml).map_err(|e| format!("Unable to save the build: {e}"))?;
-
-    let mut settings = state.settings();
-    settings.pob_build = Some(file);
-    crate::apply_settings(&app, settings)?;
-    crate::sync_build(&app);
+    let folder = characters::active_or_new(&crate::data_folder(&state)?, &build.class)?;
+    data::save_build(&folder, &xml)?;
+    crate::reload_build(&state);
     crate::changed(&app);
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keeps_a_build_from_a_save_file() {
-        let folder = std::env::temp_dir().join(format!("exile-workbench-{}", std::process::id()));
-        fs::create_dir_all(&folder).unwrap();
-        let (saved, imported) = (
-            folder.join("My Build.xml"),
-            folder.join("imported-build.xml"),
-        );
-        fs::write(&saved, "build").unwrap();
-        let mut settings = Settings {
-            pob_build: Some(saved.clone()),
-            ..Settings::default()
-        };
-
-        assert!(adopt_save_file(&mut settings, &imported));
-        assert_eq!(settings.pob_build.as_ref(), Some(&imported));
-        assert_eq!(fs::read_to_string(&imported).unwrap(), "build");
-        let date = |file: &Path| fs::metadata(file).unwrap().modified().unwrap();
-        assert_eq!(date(&saved), date(&imported));
-        assert!(!adopt_save_file(&mut settings, &imported), "already done");
-
-        settings.pob_build = Some(folder.join("missing.xml"));
-        assert!(!adopt_save_file(&mut settings, &imported));
-        assert_eq!(fs::read_to_string(&imported).unwrap(), "build");
-        fs::remove_dir_all(&folder).unwrap();
-    }
 }

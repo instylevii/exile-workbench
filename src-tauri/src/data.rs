@@ -1,17 +1,102 @@
-//! Reads and writes the data folder, and combines it with the PoB2 build.
+//! Reads and writes a character's folder, and combines its gear with its PoB2 build. See
+//! `characters.rs` for where that is.
 //! These files are a contract with the folders people already have:
-//! `notes/character.md`, `notes/gear/` and `notes/current-build.md`.
+//! `notes/character.md`, `notes/gear/`, `notes/current-build.md` and `notes/current-build.xml`.
 
 use serde::Serialize;
-use std::fmt::Write;
+use std::fmt::Write as _;
 use std::fs;
+use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use workbench_core::{
     parse_item, report, Build, Item, Modifier, Rarity, Report, Resistance, Resistances, SLOTS,
 };
 
+/// What an AI assistant needs to work in the data folder. `AGENTS.md` comes last, because it is
+/// what shows that the rest is there.
+const TEMPLATE: [(&str, &str); 6] = [
+    // Under another name here, or Git would apply it to this repo too.
+    (".gitignore", include_str!("../template/gitignore")),
+    ("README.md", include_str!("../template/README.md")),
+    (
+        "characters/README.md",
+        include_str!("../template/characters/README.md"),
+    ),
+    (
+        "character.example.md",
+        include_str!("../template/character.example.md"),
+    ),
+    ("CLAUDE.md", include_str!("../template/CLAUDE.md")),
+    ("AGENTS.md", include_str!("../template/AGENTS.md")),
+];
+
+/// Whether it is a data folder. Those from 0.3.0 and earlier only have `notes`.
 pub fn is_valid(folder: &Path) -> bool {
-    folder.join("notes").is_dir()
+    folder.join("characters").is_dir() || folder.join("notes").is_dir()
+}
+
+/// Whether an AI assistant would find its instructions there.
+pub fn is_set_up(folder: &Path) -> bool {
+    folder.join("AGENTS.md").is_file()
+}
+
+/// Adds the template to a folder. Files that are already there stay as they are.
+pub fn set_up(folder: &Path) -> Result<(), String> {
+    for (name, text) in TEMPLATE {
+        let file = folder.join(name);
+        let problem = |e| format!("Unable to save {}: {e}", file.display());
+        fs::create_dir_all(file.parent().unwrap()).map_err(problem)?;
+        // Checks and creates in one step, so it can never replace a file.
+        match fs::File::create_new(&file) {
+            Ok(mut new) => new.write_all(text.as_bytes()).map_err(problem)?,
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(problem(e)),
+        }
+    }
+    Ok(())
+}
+
+/// The whole imported build. AI assistants also read it, for what the summary leaves out.
+pub fn build_file(folder: &Path) -> PathBuf {
+    folder.join("notes").join("current-build.xml")
+}
+
+pub fn save_build(folder: &Path, xml: &str) -> Result<(), String> {
+    let file = build_file(folder);
+    fs::create_dir_all(file.parent().unwrap())
+        .and_then(|_| fs::write(&file, xml))
+        .map_err(|e| format!("Unable to save the build: {e}"))?;
+    set_changed_slots(folder, &[])
+}
+
+/// Copies a build from where older versions kept it, along with the file's date.
+pub fn adopt_build(folder: &Path, old: &Path) -> Result<(), String> {
+    let file = build_file(folder);
+    fs::create_dir_all(file.parent().unwrap())
+        .and_then(|_| fs::copy(old, &file))
+        .map(drop)
+        .map_err(|e| format!("Unable to save the build: {e}"))
+}
+
+fn changed_file(folder: &Path) -> PathBuf {
+    folder.join("notes").join("gear").join("changed.txt")
+}
+
+/// The slots changed in the app since the build was imported, one on each line.
+pub fn changed_slots(folder: &Path) -> Vec<String> {
+    let text = fs::read_to_string(changed_file(folder)).unwrap_or_default();
+    let known = |line: &str| SLOTS.into_iter().find(|slot| *slot == line.trim());
+    text.lines().filter_map(known).map(String::from).collect()
+}
+
+pub fn set_changed_slots(folder: &Path, slots: &[String]) -> Result<(), String> {
+    let file = changed_file(folder);
+    if slots.is_empty() && !file.exists() {
+        return Ok(());
+    }
+    fs::create_dir_all(file.parent().unwrap())
+        .and_then(|_| fs::write(&file, slots.join("\n")))
+        .map_err(|e| format!("Unable to save {}: {e}", file.display()))
 }
 
 fn gear_file(folder: &Path, slot: &str) -> PathBuf {
@@ -93,7 +178,7 @@ pub fn equip(folder: &Path, slot: &str, text: &str) -> Result<(), String> {
             _ => format!("Wrong slot for {}.", item.name),
         });
     }
-    if !is_valid(folder) {
+    if !folder.is_dir() {
         return Err("Data folder not found.".into());
     }
     let file = gear_file(folder, slot);
@@ -170,7 +255,6 @@ pub fn gear(folder: &Path, build: Option<&Build>, original: Option<&Build>) -> V
 }
 
 /// Writes the synced build as Markdown, so AI assistants see the current character too.
-/// Only touches the file when something changed, to keep Git quiet.
 pub fn write_summary(folder: &Path, build: &Build) -> Result<(), String> {
     let total = |r: Resistance| match r {
         Resistance::Total(t) => format!("{t}%"),
@@ -204,9 +288,14 @@ pub fn write_summary(folder: &Path, build: &Build) -> Result<(), String> {
             let _ = writeln!(text, "- {text_line}");
         }
     }
-    let file = folder.join("notes").join("current-build.md");
+    write_note(folder, "current-build.md", &text)
+}
+
+/// Only touches the file when something changed, to keep Git quiet.
+fn write_note(folder: &Path, name: &str, text: &str) -> Result<(), String> {
+    let file = folder.join("notes").join(name);
     let old = fs::read_to_string(&file).unwrap_or_default();
-    if old.replace("\r\n", "\n") == text {
+    if old.replace("\r\n", "\n") == text.replace("\r\n", "\n") {
         return Ok(());
     }
     fs::write(&file, text).map_err(|e| format!("Unable to save {}: {e}", file.display()))
@@ -216,6 +305,39 @@ pub fn write_summary(folder: &Path, build: &Build) -> Result<(), String> {
 mod tests {
     use super::*;
     use workbench_core::parse_build;
+
+    #[test]
+    fn sets_up_a_folder_without_replacing_anything() {
+        let base = std::env::temp_dir().join(format!("workbench-setup-{}", std::process::id()));
+        let new = base.join("new");
+        fs::create_dir_all(new.join("notes")).unwrap();
+        fs::write(new.join("README.md"), "mine").unwrap();
+        fs::write(new.join("notes/character.md"), "my goals").unwrap();
+        assert!(!is_set_up(&new));
+
+        set_up(&new).unwrap();
+        assert!(is_set_up(&new) && is_valid(&new));
+        for (name, text) in TEMPLATE {
+            let expected = if name == "README.md" { "mine" } else { text };
+            assert_eq!(fs::read_to_string(new.join(name)).unwrap(), expected);
+        }
+        fs::write(new.join("AGENTS.md"), "my rules").unwrap();
+        set_up(&new).unwrap();
+        let read = |name: &str| fs::read_to_string(new.join(name)).unwrap();
+        assert_eq!(read("AGENTS.md"), "my rules");
+        assert_eq!(read("notes/character.md"), "my goals");
+
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_blank_character_has_no_resistances() {
+        let sheet = include_str!("../template/character.example.md");
+        let read = |text: &str| Resistances::from_markdown(text);
+        assert!(matches!(read(sheet).chaos, Resistance::Unknown));
+        let filled = sheet.replace("| Chaos res     |       |", "| Chaos res     | 19%   |");
+        assert!(matches!(read(&filled).chaos, Resistance::Total(t) if t == 19.0));
+    }
 
     #[test]
     fn removes_and_restores_gear() {

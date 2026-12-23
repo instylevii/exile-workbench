@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add several characters in **Settings** and switch between them. Each has its own build, gear and guides.
+- Your characters are now kept in `Exile Workbench` in Documents, unless you chose another folder. Open that folder in an AI assistant, such as Claude or Gemini, for help with your build. Add build guides to a character's `guides` folder for the assistant to use.
+- The data folder has the full imported build, for an AI assistant to read. **Open Folder** in **Settings** shows it.
+- **Remove Build** is gone from **Settings**. Import another build to replace the current one.
 - Price checks start at the item's own **Item Level**. Clear the box to accept any.
 - Prices no longer show currencies they are only a small part of, such as 0.02 Divine. The main one always shows.
 - Price checks only look at instant buyout listings unless you choose otherwise. **Listings** in **Settings** changes that to in-person listings or both, and so does a click on **Instant Buyout** in a price check, for that search only.

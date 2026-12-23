@@ -25,7 +25,9 @@ Anything the next assistant needs to know belongs in this repo, not only in one 
 | `src-tauri/src/ninja.rs`                                 | Price checks: going prices and exchange rates from poe.ninja                                                                |
 | `src-tauri/core/data/weapons.tsv`                        | Weapon damage by type, made by `scripts/weapons.mjs`                                                                        |
 | `src-tauri/core/data/mods.tsv`, `bases.tsv`, `trade.tsv` | Modifier tiers, item types and trade site modifiers, made by `scripts/mods.mjs`                                             |
-| `src-tauri/src/data.rs`                                  | The only code that touches the data folder                                                                                  |
+| `src-tauri/src/characters.rs`                            | Adding and switching characters                                                                                             |
+| `src-tauri/src/data.rs`                                  | With `characters.rs`, the only code that touches the data folder                                                            |
+| `src-tauri/template/`                                    | The files an AI assistant needs, added to the data folder. Its `AGENTS.md` is for players' assistants, not for this repo    |
 | `src-tauri/src/import.rs`                                | Importing from import codes, and pobb.in and poe.ninja links                                                                |
 | `src-tauri/src/updates.rs`                               | Checking for and installing updates                                                                                         |
 | `src-tauri/src/windows.rs`                               | Showing windows without taking focus from the game                                                                          |
@@ -34,16 +36,25 @@ Anything the next assistant needs to know belongs in this repo, not only in one 
 
 ## Data folder contract
 
-By default this is `data` next to the app's settings. Users can choose their own in Settings (the maintainer uses a private repo, `poe2-helper`). Changing this breaks existing folders.
+By default this is `Exile Workbench` in Documents. Users can choose their own in Settings. Versions up to 0.3.0 used `data` next to the app's settings: its characters are copied over once. Changing this breaks existing folders.
 
-- `notes/character.md`: read only. Uses the `Fire/Cold/Lightning/Chaos res` table rows.
+Each character has a folder, `characters/<name>/`, and `characters/active.txt` names the one being played. The list of characters is whatever folders are there. In each:
+
+- `notes/current-build.xml`: the imported build. The app's only copy.
 - `notes/gear/<slot>.txt`: read and write. Raw item text as copied from the game.
-- `notes/current-build.md`: written when the build or gear changes, for AI assistants to read.
+- `notes/gear/changed.txt`: the slots changed in the app since the build was imported.
+- `notes/current-build.md`: a summary, written when the build or gear changes, for AI assistants to read.
+- `notes/character.md`: read only. Uses the `Fire/Cold/Lightning/Chaos res` table rows.
+- `guides/`: for the player and their assistant. The app doesn't read it.
 
-The build is `imported-build.xml` next to the settings. When set, it replaces `character.md` and `notes/gear/`, except for:
+Folders chosen in 0.3.0 and earlier have one character straight in the data folder, with the same `notes` inside. It stays there and keeps working (the maintainer's private repo, `poe2-helper`, is one).
 
-- slots changed with "Set as" or in the Gear tab since that build was imported. One without a saved item is empty
+When there is a build, it replaces `character.md` and `notes/gear/`, except for:
+
+- slots in `changed.txt`. One without a saved item is empty
 - a saved copy of the same weapon, because builds don't include weapon damage and ours is an estimate
+
+The files in `src-tauri/template/` are added to the default folder, and to any other when it is chosen, so that any AI assistant can work there. Existing files are never replaced, so changes to the template only reach new folders. The app owns the build and gear, and the assistant owns `character.md` and `guides/`: each thing has one writer, so don't store it twice.
 
 ## Names
 
