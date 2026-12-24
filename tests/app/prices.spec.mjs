@@ -1,5 +1,5 @@
 import { copy, expect, test } from "./app.mjs";
-import { boots, currency, hybrid, normalBelt, ring } from "./items.mjs";
+import { boots, currency, hybrid, normalBelt, ring, towerShield } from "./items.mjs";
 
 test.use({ settings: { league: "Test League", account: "Me#1234" } });
 
@@ -137,6 +137,16 @@ test("modifiers with the same text are one row", async ({ app: { overlay }, site
   await overlay.getByRole("button", { name: "Search", exact: true }).click();
   await expect.poll(() => sites.queries.length).toBe(2);
   expect(sites.queries[1].stats[0].filters).toContainEqual({ id: "explicit.stat_2451402625", value: { min: 95 } });
+});
+
+test("a tower shield can be searched for by its base", async ({ app: { overlay }, sites }) => {
+  copy(towerShield);
+  await expect(overlay.locator(".estimate")).toBeVisible();
+  await expect(overlay.locator(".report")).toContainText("+176 to maximum Life");
+  await overlay.getByRole("button", { name: "Base: Stone Tower Shield", exact: true }).click();
+  await overlay.getByRole("button", { name: "Search", exact: true }).click();
+  await expect.poll(() => sites.queries.length).toBe(2);
+  expect(sites.queries[1].type).toBe("Stone Tower Shield");
 });
 
 test("Search stands out until the results are for what is chosen", async ({ app: { overlay } }) => {

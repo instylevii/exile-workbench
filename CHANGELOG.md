@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: tower shields, crest shields and targes were not compared with your gear, and price checks on them could not use the base.
+
 ## 0.4.0
 
 - Add several characters in **Settings** and switch between them. Each has its own build, gear and guides.

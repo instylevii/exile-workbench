@@ -210,9 +210,8 @@ fn slots_for(class: &str) -> Vec<&'static str> {
         "Gloves" => vec!["gloves"],
         "Boots" => vec!["boots"],
         "Body Armour" | "Body Armours" => vec!["body-armour"],
-        "Shield" | "Shields" | "Buckler" | "Bucklers" | "Foci" | "Focus" | "Quiver" | "Quivers" => {
-            vec!["weapon-2"]
-        }
+        "Shield" | "Shields" | "Tower Shields" | "Crest Shields" | "Targes" | "Buckler"
+        | "Bucklers" | "Foci" | "Focus" | "Quiver" | "Quivers" => vec!["weapon-2"],
         c if WEAPON.is_match(c) => vec!["weapon-1", "weapon-2"],
         _ => vec![],
     }

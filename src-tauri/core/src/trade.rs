@@ -130,7 +130,10 @@ fn category(class: &str) -> Option<&'static str> {
         "Body Armours" => "armour.chest",
         "Gloves" => "armour.gloves",
         "Boots" => "armour.boots",
-        "Shields" => "armour.shield",
+        "Shields" => "armour.shield", // before 1.0 split them
+        "Tower Shields" => "armour.towershield",
+        "Crest Shields" => "armour.crestshield",
+        "Targes" => "armour.targe",
         "Bucklers" => "armour.buckler",
         "Foci" => "armour.focus",
         "Quivers" => "armour.quiver",
@@ -797,6 +800,28 @@ mod tests {
         assert_eq!(totals["ar"]["min"], 216.0);
         assert_eq!(totals["ev"]["min"], 108.0);
         assert_eq!(q["stats"][0]["filters"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn every_kind_of_shield_is_known() {
+        for (class, base, id) in [
+            ("Tower Shields", "Stone Tower Shield", "armour.towershield"),
+            ("Crest Shields", "Blazon Crest Shield", "armour.crestshield"),
+            ("Targes", "Avian Targe", "armour.targe"),
+        ] {
+            let text = format!("Item Class: {class}\nRarity: Magic\nFecund {base} of the Protector\n--------\nQuality: +8% (augmented)\nBlock chance: 26%\nArmour: 129 (augmented)\n--------\nItem Level: 80\n--------\nGrants Skill: Raise Shield\n--------\n{{ Prefix Modifier \"Fecund\" (Tier: 2) — Life }}\n+176(160-179) to maximum Life\n{{ Suffix Modifier \"of the Protector\" (Tier: 2) — Physical }}\n7% additional Physical Damage Reduction");
+            assert_eq!(parse_item(&text).unwrap().slots, ["weapon-2"]);
+            let mut search = Search::of(&text).unwrap();
+            let query = search.query();
+            let category = &query["filters"]["type_filters"]["filters"]["category"];
+            assert_eq!(category["option"], id);
+            assert!(query.get("type").is_none());
+            // Its base can be chosen too.
+            let name = format!("Base: {base}");
+            let button = search.filters.iter_mut().find(|f| f.text == name).unwrap();
+            button.on = true;
+            assert_eq!(search.query()["type"], base);
+        }
     }
 
     #[test]

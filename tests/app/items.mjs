@@ -90,3 +90,25 @@ Item Level: 81
 61(56-67)% increased Armour and Evasion
 { Suffix Modifier "of Test" (Tier: 3) — Defences }
 +34(32-37)% of Armour also applies to Elemental Damage`;
+
+/** Shields have three classes since 1.0. */
+export const towerShield = `Item Class: Tower Shields
+Rarity: Magic
+Fecund Stone Tower Shield of the Protector
+--------
+Quality: +8% (augmented)
+Block chance: 26%
+Armour: 129 (augmented)
+--------
+Requires: Level 52, 52 Str
+--------
+Sockets: S
+--------
+Item Level: 80
+--------
+Grants Skill: Raise Shield
+--------
+{ Prefix Modifier "Fecund" (Tier: 2) — Life }
++176(160-179) to maximum Life
+{ Suffix Modifier "of the Protector" (Tier: 2) — Physical }
+7% additional Physical Damage Reduction`;
