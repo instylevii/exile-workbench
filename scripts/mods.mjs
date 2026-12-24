@@ -1,4 +1,4 @@
-// Rebuilds the modifier and trade search tables from Path of Building 2's data. Run it after a game patch:
+// Rebuilds the modifier and item type tables from Path of Building 2's data. Run it after a game patch:
 //   node scripts/mods.mjs "<Path of Building Community (PoE2) folder>"
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -59,13 +59,4 @@ write(
 );
 write("mods.tsv", "id\ttype\tgroup\tlevel\twhere it can appear (! is where it can't)\ttext", rows);
 
-// What the trade site calls each modifier. Leaves out ones chosen from a list, and ones on several lines.
-const stat = /\["id"\] = "((?:explicit|implicit)\.stat_\d+)",\s*\["text"\] = "((?:[^"\\]|\\.)*)"/g;
-const stats = [...read("TradeSiteStats.lua").matchAll(stat)].filter(([, , text]) => !text.includes("\\"));
-if (stats.length < 2000) throw new Error(`Only found ${stats.length} trade site modifiers`);
-write(
-  "trade.tsv",
-  "id\ttext",
-  stats.map(([, id, text]) => `${id}\t${text}`),
-);
-console.log(`${bases.size} item types, ${rows.length} modifiers, ${stats.length} trade site modifiers`);
+console.log(`${bases.size} item types, ${rows.length} modifiers`);

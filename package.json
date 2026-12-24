@@ -6,6 +6,7 @@
   "repository": "github:instylevii/exile-workbench",
   "type": "module",
   "scripts": {
+    "trade": "node scripts/trade.mjs",
     "dev": "vite",
     "build": "tsc && vite build && node scripts/licenses.mjs",
     "build:test": "tauri build --debug --no-bundle --config src-tauri/tauri.test.conf.json",

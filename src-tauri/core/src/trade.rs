@@ -21,6 +21,9 @@ static STATS: LazyLock<Vec<Stat>> = LazyLock::new(|| {
         .lines()
         .filter(|l| !l.starts_with('#'))
         .filter_map(|l| l.split_once('\t'))
+        // Only these are searched for. Ones with a choice, after a "|", work differently.
+        .filter(|(id, _)| id.starts_with("explicit.") || id.starts_with("implicit."))
+        .filter(|(id, _)| !id.contains('|'))
         .map(|(id, text)| {
             // Which of the two an item has isn't clear from its text, so both are searched.
             let text = text.trim_end_matches(" (Local)");
@@ -148,6 +151,8 @@ fn category(class: &str) -> Option<&'static str> {
         "Talismans" => "weapon.talisman",
         "Daggers" => "weapon.dagger",
         "Claws" => "weapon.claw",
+        "Traps" => "weapon.trap",
+        "Fishing Rods" => "weapon.rod",
         "One Hand Maces" => "weapon.onemace",
         "Two Hand Maces" => "weapon.twomace",
         "One Hand Swords" => "weapon.onesword",
@@ -800,6 +805,75 @@ mod tests {
         assert_eq!(totals["ar"]["min"], 216.0);
         assert_eq!(totals["ev"]["min"], 108.0);
         assert_eq!(q["stats"][0]["filters"].as_array().unwrap().len(), 3);
+    }
+
+    /// Everything the site can search for: group, filter, option and text.
+    fn site() -> Vec<[&'static str; 4]> {
+        let lines = include_str!("../data/trade-filters.tsv").lines();
+        lines
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| {
+                let parts: Vec<_> = l.split('\t').collect();
+                parts.try_into().unwrap()
+            })
+            .collect()
+    }
+
+    /// Fails when the site adds a kind of gear. Then `category`, and `slots_for` in `item.rs`,
+    /// need the "Item Class" that the game copies for it.
+    #[test]
+    fn every_kind_of_gear_on_the_site_is_known() {
+        let source = include_str!("trade.rs");
+        let gear = ["weapon.", "armour.", "accessory."];
+        for [_, filter, id, text] in site() {
+            let one = gear.iter().any(|kind| id.starts_with(kind)) && !text.starts_with("Any ");
+            if filter == "category" && one && id != "weapon.unarmed" {
+                assert!(source.contains(&format!("=> \"{id}\"")), "{text} ({id})");
+            }
+        }
+    }
+
+    /// Fails when the site drops or renames something the app uses.
+    #[test]
+    fn the_site_knows_everything_searched_for() {
+        let site = site();
+        let has = |filter: &str, option: &str| {
+            let same = |[_, f, o, _]: &&[&str; 4]| *f == filter && *o == option;
+            assert!(site.iter().any(|row| same(&row)), "{filter} {option}");
+        };
+        let source = include_str!("trade.rs");
+        let table = source.split("fn category(").nth(1).unwrap();
+        let table = table.split("_ => return None").next().unwrap();
+        let used: Vec<_> = table.split("=> \"").skip(1).collect();
+        assert!(used.len() > 25);
+        for id in used {
+            has("category", id.split('"').next().unwrap());
+        }
+        for id in ["normal", "magic", "rare", "unique", "nonunique"] {
+            has("rarity", id);
+        }
+        for listings in [Listings::Instant, Listings::InPerson, Listings::Both] {
+            has("status", listings.status());
+        }
+        for id in ["ilvl", "quality", "ar", "ev", "es", "dps", "rune_sockets"] {
+            has(id, "");
+        }
+        for id in [
+            "corrupted",
+            "mirrored",
+            "sanctified",
+            "fractured_item",
+            "twice_corrupted",
+        ] {
+            has(id, "true");
+            has(id, "false");
+        }
+        let modifiers = include_str!("../data/trade.tsv");
+        let pseudo = Regex::new(r"pseudo\.pseudo_[a-z_]+").unwrap();
+        for id in pseudo.find_iter(source).map(|found| found.as_str()) {
+            let known = modifiers.lines().any(|l| l.split('\t').next() == Some(id));
+            assert!(known, "{id}");
+        }
     }
 
     #[test]
