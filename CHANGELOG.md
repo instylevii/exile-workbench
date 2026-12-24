@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
 
 - Fixed: tower shields, crest shields and targes were not compared with your gear, and price checks on them could not use the base.
 - Price checks know the modifiers that were added or renamed in 1.0.
