@@ -41,8 +41,8 @@ const table = (first, columns, rows) =>
 
 /** The current league, and its hardcore version. poe.ninja lists the newest first. */
 const current = (await get("leagues")).slice(0, 2).map((league) => league.id);
-/** Prices in these change slowly, so they are only collected every few hours. */
-const permanent = ["Standard", "Hardcore"].filter((league) => !current.includes(league));
+/** Prices here change slowly, so they are only collected every few hours. Hardcore has none. */
+const permanent = ["Standard"].filter((league) => !current.includes(league));
 const SLOW = 5.5 * 60 * 60 * 1000;
 const isRecent = (league) => {
   const file = join(folder, league, "uniques.tsv"); // the last one to be written
