@@ -63,8 +63,13 @@ for (const league of [...current, ...permanent.filter((each) => !isRecent(each))
       const {
         core,
         items = [],
-        lines,
+        lines = [],
       } = await get(`${kind}/overview?league=${encodeURIComponent(league)}&type=${type}`);
+      if (!core?.primary) {
+        // Such as a kind of item that a league has none of.
+        console.log(`::warning::No ${type} prices for ${league}`);
+        continue;
+      }
       const inDivine = core.primary === "divine" ? 1 : core.rates.divine;
       const perDivine = (id) => (core.primary === id ? 1 : core.rates[id]) / inDivine;
       rates ??= { exalted: perDivine("exalted"), chaos: perDivine("chaos") };
@@ -97,7 +102,7 @@ for (const league of [...current, ...permanent.filter((each) => !isRecent(each))
       }
     }
   }
-  if (currency.length < 50) {
+  if (!rates || currency.length < 50) {
     // Such as in the first hours of a league. The files from last time stay.
     console.log(`::warning::Only ${currency.length} prices for ${league}`);
     continue;
