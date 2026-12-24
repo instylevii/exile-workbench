@@ -21,9 +21,8 @@ static STATS: LazyLock<Vec<Stat>> = LazyLock::new(|| {
         .lines()
         .filter(|l| !l.starts_with('#'))
         .filter_map(|l| l.split_once('\t'))
-        // Only these are searched for. Ones with a choice, after a "|", work differently.
+        // Only these are searched for.
         .filter(|(id, _)| id.starts_with("explicit.") || id.starts_with("implicit."))
-        .filter(|(id, _)| !id.contains('|'))
         .map(|(id, text)| {
             // Which of the two an item has isn't clear from its text, so both are searched.
             let text = text.trim_end_matches(" (Local)");
@@ -65,7 +64,56 @@ re!(
 
 /// The text with its numbers taken out, to match modifiers whatever they rolled.
 fn shape(text: &str) -> String {
-    NUMBER.replace_all(text, "#").to_lowercase()
+    let words: Vec<_> = text.split_whitespace().collect();
+    NUMBER.replace_all(&words.join(" "), "#").to_lowercase()
+}
+
+/// The ids of the modifiers that a price check can use for this kind.
+fn ids_for(kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Rune | Kind::Enchant => None, // not part of what the item is
+        Kind::Implicit => Some("implicit."),
+        _ => Some("explicit."),
+    }
+}
+
+/// The most lines the site has in one modifier, and some to spare.
+const LONGEST: usize = 8;
+
+/// The item's modifiers, with the lines that are one modifier on the site joined.
+fn joined(item: &Item) -> Vec<Modifier> {
+    let mut found = vec![];
+    let mut rest = &item.mods[..];
+    while let Some(first) = rest.first() {
+        let alike = rest.iter().take(LONGEST);
+        let alike = alike.take_while(|m| m.kind == first.kind).count();
+        let known = |lines: &usize| {
+            let text: Vec<_> = rest[..*lines].iter().map(|m| m.text.as_str()).collect();
+            let wanted = shape(&text.join("\n"));
+            ids_for(first.kind).is_some_and(|from| {
+                STATS
+                    .iter()
+                    .any(|s| s.id.starts_with(from) && s.shape == wanted)
+            })
+        };
+        let lines = (2..=alike).rev().find(known).unwrap_or(1);
+        let (these, others) = rest.split_at(lines);
+        let join = |text: fn(&Modifier) -> &String| {
+            these
+                .iter()
+                .map(|m| text(m).as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        found.push(Modifier {
+            text: join(|m| &m.text),
+            ranged: (these.iter().any(|m| m.ranged.is_some()))
+                .then(|| join(|m| m.ranged.as_ref().unwrap_or(&m.text))),
+            ..first.clone()
+        });
+        rest = others;
+    }
+    found
 }
 
 /// What `text` rolled where the site's text has a #. The site uses the middle of "# to #".
@@ -382,11 +430,9 @@ fn modifiers(item: &Item) -> Vec<Filter> {
             ..filter(&text, total, std::mem::take(&mut same.ids))
         };
     };
-    for m in &item.mods {
-        let from = match m.kind {
-            Kind::Rune | Kind::Enchant => continue, // not part of what the item is
-            Kind::Implicit => "implicit.",
-            _ => "explicit.",
+    for m in &joined(item) {
+        let Some(from) = ids_for(m.kind) else {
+            continue;
         };
         if item.rarity != Rarity::Unique {
             if let Some(total) = elemental_resistance(&m.text) {
@@ -411,15 +457,17 @@ fn modifiers(item: &Item) -> Vec<Filter> {
             .collect();
         if let Some((stat, value)) = same.first() {
             let ids = same.iter().map(|(s, _)| s.id).collect();
+            // The numbers on different lines have nothing to do with each other.
+            let one = !m.text.contains('\n') || stat.text.matches('#').count() == 1;
             let new = Filter {
-                tier: tier_of(m, |text| rolled(text, stat.text).flatten()),
+                tier: tier_of(m, |text| rolled(text, stat.text).flatten()).filter(|_| one),
                 levels: levels([m]),
                 kind: m.kind,
                 on: m.kind != Kind::Implicit
                     && !in_total(item, m)
                     && WANTED.is_match(&m.text)
                     && !UNWANTED.is_match(&m.text),
-                ..filter(&m.text, *value, ids)
+                ..filter(&m.text, value.filter(|_| one), ids)
             };
             add(new, stat.text);
         }
@@ -762,6 +810,60 @@ mod tests {
     }
 
     const RING: &str = "Item Class: Rings\nRarity: Rare\nTest Loop\nSapphire Ring\n--------\nItem Level: 75\n--------\n+25% to Cold Resistance (implicit)\n--------\n+80 to maximum Life\n+10% to all Elemental Resistances\n+20% to Chaos Resistance\nAdds 2 to 6 Physical Damage to Attacks\n+20 to Strength";
+
+    /// The ids and minimums of its modifiers. The items here use the site's own wording.
+    fn modifiers_of(item: &str) -> Vec<(String, Vec<&'static str>, Option<f64>)> {
+        let filters = modifiers(&parse_item(item).unwrap());
+        let all = filters.into_iter().map(|f| (f.text, f.ids, f.value));
+        all.collect()
+    }
+
+    #[test]
+    fn lines_that_are_one_modifier_are_joined() {
+        let charm = "Item Class: Charms\nRarity: Unique\nTest\nRuby Charm\n--------\nItem Level: 80\n--------\n+20 to maximum Life\nRequires no charge to use\nCannot be used more than once per second\n+10 to Strength";
+        let found = modifiers_of(charm);
+        assert_eq!(found.len(), 3);
+        assert_eq!(
+            found[1],
+            (
+                "Requires no charge to use\nCannot be used more than once per second".into(),
+                vec!["explicit.stat_239702896"],
+                None
+            )
+        );
+
+        // One number is searched for. Several that aren't a range are not averaged.
+        let ring = |lines: &str| {
+            format!("Item Class: Rings\nRarity: Unique\nTest\nRuby Ring\n--------\nItem Level: 80\n--------\n{lines}")
+        };
+        let found = modifiers_of(&ring(
+            "Spells fire 3 additional Projectiles\nSpells fire Projectiles in a circle",
+        ));
+        assert_eq!((found.len(), found[0].2), (1, Some(3.0)));
+        let found = modifiers_of(&ring(
+            "Alternating every 5 seconds:\n40% increased Armour\n20% increased Evasion Rating",
+        ));
+        assert_eq!((found.len(), found[0].2), (1, None));
+        assert_eq!(found[0].1, ["explicit.stat_3686924792"]);
+    }
+
+    #[test]
+    fn modifiers_picked_from_a_list_are_searched_for() {
+        let jewel = "Item Class: Jewels\nRarity: Unique\nTest\nDiamond\n--------\nItem Level: 80\n--------\nUpgrades Radius to Large\nAllocates Barbaric Strength\n+2 to Level of all Tornado Shot Skills\nPassives in Radius of Blood Magic can be Allocated\nwithout being connected to your tree";
+        let found: Vec<_> = modifiers_of(jewel)
+            .into_iter()
+            .map(|(_, ids, value)| (ids, value))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (vec!["explicit.stat_3891355829|2"], None),
+                (vec!["explicit.stat_2954116742|50562"], None),
+                (vec!["explicit.stat_448592698|44"], Some(2.0)),
+                (vec!["explicit.stat_2422708892|51749"], None),
+            ]
+        );
+    }
 
     #[test]
     fn searches_for_similar_rares() {

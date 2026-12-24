@@ -1,5 +1,5 @@
 import { copy, expect, test } from "./app.mjs";
-import { boots, currency, hybrid, normalBelt, ring, towerShield } from "./items.mjs";
+import { boots, currency, hybrid, normalBelt, ring, towerShield, twoLines } from "./items.mjs";
 
 test.use({ settings: { league: "Test League", account: "Me#1234" } });
 
@@ -147,6 +147,23 @@ test("a tower shield can be searched for by its base", async ({ app: { overlay }
   await overlay.getByRole("button", { name: "Search", exact: true }).click();
   await expect.poll(() => sites.queries.length).toBe(2);
   expect(sites.queries[1].type).toBe("Stone Tower Shield");
+});
+
+test("modifiers with two lines or a choice can be searched for", async ({ app: { overlay }, sites }) => {
+  copy(twoLines);
+  await expect(overlay.locator(".estimate")).toBeVisible();
+  const both = overlay.getByLabel("Requires no charge to use Cannot be used more than once per second");
+  // One checkbox, with a line for each.
+  const height = async (text) => (await overlay.locator(".prices label", { hasText: text }).boundingBox()).height;
+  expect(await height("Requires no charge")).toBeGreaterThan((await height("Upgrades Radius")) * 1.5);
+  await both.check();
+  await overlay.getByLabel("Upgrades Radius to Large").check();
+  await overlay.getByRole("button", { name: "Search", exact: true }).click();
+  await expect.poll(() => sites.queries.length).toBe(2);
+  expect(sites.queries[1].stats[0].filters).toEqual([
+    { id: "explicit.stat_3891355829|2" },
+    { id: "explicit.stat_239702896" },
+  ]);
 });
 
 test("Search stands out until the results are for what is chosen", async ({ app: { overlay } }) => {

@@ -4,6 +4,7 @@
 
 - Fixed: tower shields, crest shields and targes were not compared with your gear, and price checks on them could not use the base.
 - Price checks know the modifiers that were added or renamed in 1.0.
+- Price checks can search for modifiers that take up several lines, and ones such as "Allocates" with the name of a passive skill. They were left out before.
 
 ## 0.4.0
 

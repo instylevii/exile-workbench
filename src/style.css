@@ -739,6 +739,7 @@ h2 {
   border-top: 1px solid var(--line);
 }
 .prices label {
+  white-space: pre-line;
   display: flex;
   gap: 8px;
 }

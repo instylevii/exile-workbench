@@ -91,6 +91,20 @@ Item Level: 81
 { Suffix Modifier "of Test" (Tier: 3) — Defences }
 +34(32-37)% of Armour also applies to Elemental Damage`;
 
+/** The trade site has its last two lines as one modifier. Made up from the site's own wording. */
+export const twoLines = `Item Class: Charms
+Rarity: Unique
+Nascent Hope
+Thawing Charm
+--------
+Item Level: 80
+--------
+Upgrades Radius to Large
+Requires no charge to use
+Cannot be used more than once per second
+--------
+Flavour text.`;
+
 /** Shields have three classes since 1.0. */
 export const towerShield = `Item Class: Tower Shields
 Rarity: Magic
