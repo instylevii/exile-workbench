@@ -23,6 +23,10 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      # The release gets the trade site's newest lists. If the site refuses, it keeps the ones in the repo.
+      - name: Update the trade site's lists
+        shell: bash
+        run: npm run trade || echo "::warning::The trade site's lists were not updated. This release uses the ones in the repo."
       # Nothing is released unless every offline test passes.
       - run: npm run test:all
       - name: Build and sign the installer

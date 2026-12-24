@@ -92,7 +92,7 @@ Use these everywhere, so the overlay, History, Gear and Settings look like one a
 
 - **Follow [GGG's third-party rules](https://www.pathofexile.com/developer/docs#policy):** read the clipboard only, once per copy, and only while the game is the active window. The one other read is when the user right-clicks the Import Code box. While the overlay is open it may claim Esc and watch for clicks. Clicks on a price check stay in the overlay. Never block other clicks or any other key, except while the player types in the overlay. Never send input to the game, read its memory or automate play.
 - **Never take focus from the game** when showing results or when the overlay is clicked. The one exception is a click on a box to type in, and the game gets the keyboard back straight after. Don't use Tauri's `set_focus()` on the overlay: it can press Alt, which the game would receive.
-- The trade site's API (`/api/trade2`) is the only undocumented GGG endpoint to use, and only from `prices.rs`: for an item the player just copied or a search they clicked, always through its rate limiter, and with the app's own user agent. The one exception is `npm run trade`, which the maintainer runs before a release to read the site's two lists of filters and modifiers. The app itself never does. Never search in the background, and never message sellers or buy anything. Don't use another app's OAuth client. Direct character sync needs our own registered client.
+- The trade site's API (`/api/trade2`) is the only undocumented GGG endpoint to use, and only from `prices.rs`: for an item the player just copied or a search they clicked, always through its rate limiter, and with the app's own user agent. The one exception is `npm run trade`, which GitHub runs once for each release to read the site's two lists of filters and modifiers. The app itself never does. Never search in the background, and never message sellers or buy anything. Don't use another app's OAuth client. Direct character sync needs our own registered client.
 - New rules go in `core` with a test. Real item text makes the best test case.
 - Item text is untrusted: show it with `textContent`, never `innerHTML`.
 - Don't guess game numbers or item formats. Ask for a real copied item.
@@ -142,14 +142,15 @@ Live searches count against the maintainer's own trade site limit. Say so before
 
 ## After a game patch
 
-Update Path of Building 2, run `node scripts/weapons.mjs "<PoB2 folder>"` and `node scripts/mods.mjs "<PoB2 folder>"`, then `npm run trade`, and check the changes in `src-tauri/core/data/`.
+Update Path of Building 2, run `node scripts/weapons.mjs "<PoB2 folder>"` and `node scripts/mods.mjs "<PoB2 folder>"`, and check the changes in `src-tauri/core/data/`. The trade site's lists are updated by the next release.
 
 ## Releasing
 
-1. Run `npm run trade`. It updates the list of everything the trade site can search for, and shows what is new or gone. It makes two requests to the trade site, which are not searches. If the site refuses, stop and say so: don't retry, and don't use another project's copy.
-2. Run `npm run test:all`. It fails if the site has a kind of gear the app doesn't know, or no longer has something the app uses.
-3. Run `npm run test:live`.
+1. Run `npm run test:all`.
+2. Run `npm run test:live`.
 
-Set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, add it to `CHANGELOG.md`, commit, then push a matching tag such as `v0.2.0`. GitHub builds the installer, signs it and publishes `latest.json`, which installed copies read.
+Set the same version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, add it to `CHANGELOG.md`, commit, then push a matching tag such as `v0.2.0`. GitHub updates the trade site's lists, runs the tests, builds the installer, signs it and publishes `latest.json`, which installed copies read.
+
+The lists tell the app everything the trade site can search for. The release job's log shows what was new or gone; the repo's own copy stays as it was. The release fails if the site has a kind of gear the app doesn't know, or no longer has something the app uses: fix that first. If the site refuses the two requests, the job warns and uses the repo's copy: don't work around it, and don't use another project's copy.
 
 Signing needs the repo secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Its public half is `pubkey` in `tauri.conf.json`. Never replace that key: installed copies would refuse every later update.

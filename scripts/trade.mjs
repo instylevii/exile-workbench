@@ -1,6 +1,5 @@
 // Rebuilds the list of everything the trade site can search for, and says what changed.
-// Run it before every release and after a game patch:
-//   npm run trade
+// GitHub runs it for every release, with `npm run trade`, so it isn't needed on a PC.
 // It asks the trade site for the two lists its own search page loads, once each. If the site
 // refuses, stop there: don't retry or work around it.
 import { readFileSync, writeFileSync } from "node:fs";
