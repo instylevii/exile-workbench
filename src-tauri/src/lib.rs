@@ -23,6 +23,8 @@ use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
 use workbench_core::Build;
 
 const POLL: Duration = Duration::from_millis(150);
+/// The same text again this soon is still the same copy.
+const SAME_COPY: Duration = Duration::from_secs(1);
 const GAME_POLL: Duration = Duration::from_secs(1);
 const INPUT_POLL: Duration = Duration::from_millis(15);
 
@@ -320,6 +322,7 @@ fn watch_game(app: AppHandle) {
 fn watch_clipboard(app: AppHandle) {
     thread::spawn(move || {
         let mut seen = unsafe { GetClipboardSequenceNumber() };
+        let mut last: Option<(String, Instant)> = None;
         loop {
             thread::sleep(POLL);
             let now = unsafe { GetClipboardSequenceNumber() };
@@ -331,7 +334,16 @@ fn watch_clipboard(app: AppHandle) {
                 continue;
             }
             match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
-                Ok(text) => on_copied(&app, &text),
+                Ok(text) => {
+                    // Windows can report one copy as several changes.
+                    let same = |(old, when): &(String, Instant)| {
+                        *old == text && when.elapsed() < SAME_COPY
+                    };
+                    if !last.as_ref().is_some_and(same) {
+                        on_copied(&app, &text);
+                        last = Some((text, Instant::now()));
+                    }
+                }
                 Err(arboard::Error::ContentNotAvailable) => {} // an image or files
                 Err(_) => continue,                            // another program has it open: retry
             }

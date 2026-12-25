@@ -1,4 +1,4 @@
-import { copy, expect, test } from "./app.mjs";
+import { copy, copyInSteps, expect, test } from "./app.mjs";
 import { boots, ring } from "./items.mjs";
 
 /** What every view must show for the boots. */
@@ -26,6 +26,13 @@ test("an item looks the same in the overlay, History and Gear", async ({ app: { 
   // The same rows, in the same order.
   const rows = await worn.locator(".by-kind > *").allTextContents();
   for (const view of views) expect(await view.locator(".by-kind > *").allTextContents()).toEqual(rows);
+});
+
+test("one copy is only listed once", async ({ app: { main } }) => {
+  copyInSteps(boots);
+  await expect(main.locator("#cards .card").first()).toContainText(details[0]);
+  await main.waitForTimeout(500);
+  expect(await main.locator("#cards .card").count()).toBe(1);
 });
 
 test("an item is compared with what is worn", async ({ app: { main, overlay, tab } }) => {

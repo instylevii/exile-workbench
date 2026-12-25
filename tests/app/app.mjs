@@ -33,6 +33,13 @@ const writeClipboard = (base64) =>
 /** Copies text the way the game does. */
 export const copy = (text) => writeClipboard(Buffer.from(text.replaceAll("\n", "\r\n")).toString("base64"));
 
+/** One copy that Windows reports as two changes, which can happen when text is written in steps. */
+export const copyInSteps = (text) =>
+  powershell(
+    "$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($in)); [Windows.Forms.Clipboard]::SetText($t); Start-Sleep -m 400; [Windows.Forms.Clipboard]::SetText($t)",
+    Buffer.from(text.replaceAll("\n", "\r\n")).toString("base64"),
+  );
+
 const freePort = () =>
   new Promise((resolve) => {
     const server = createServer().listen(0, "127.0.0.1", () => {
