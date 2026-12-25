@@ -182,7 +182,7 @@ pub struct Listing {
 
 #[derive(Clone, Serialize)]
 pub struct Amount {
-    amount: f64,
+    pub amount: f64,
     currency: String,
 }
 
@@ -449,7 +449,6 @@ pub async fn check_price(
     choice: Option<Choice>,
 ) -> Result<Prices, String> {
     let (search, league) = chosen(&state, &text, choice)?;
-    let league = encode(&league);
     let account = state.settings().account;
     let query = search.query();
     let key = format!("{league} {query}");
@@ -462,7 +461,7 @@ pub async fn check_price(
     };
     if let Some(mut prices) = known {
         // The account name may have changed since.
-        let rates = ninja::rates(&client, &league).await;
+        let rates = ninja::rates(&league).await;
         prices.estimate = judge(&mut prices.listings, &account, &rates);
         return Ok(prices);
     }
@@ -474,7 +473,7 @@ pub async fn check_price(
 
     let body = json!({ "query": query, "sort": { "price": "asc" } }).to_string();
     let request = client
-        .post(address(&format!("{API}/search/poe2/{league}")))
+        .post(address(&format!("{API}/search/poe2/{}", encode(&league))))
         .header("Content-Type", "application/json")
         .body(body);
     let found: Found = read(&ask(request, &SEARCHES).await?)?;
@@ -496,7 +495,7 @@ pub async fn check_price(
     let rates = if listings.is_empty() {
         Rates::new()
     } else {
-        ninja::rates(&client, &league).await
+        ninja::rates(&league).await
     };
     let estimate = judge(&mut listings, &account, &rates);
     let prices = Prices {

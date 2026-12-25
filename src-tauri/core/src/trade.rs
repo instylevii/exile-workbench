@@ -16,8 +16,13 @@ struct Stat {
     shape: String,
 }
 
+/// Every modifier the trade site can search for: its id and text.
+pub const TRADE_MODIFIERS: &str = include_str!("../data/trade.tsv");
+/// Its other filters, and their options.
+pub const TRADE_FILTERS: &str = include_str!("../data/trade-filters.tsv");
+
 static STATS: LazyLock<Vec<Stat>> = LazyLock::new(|| {
-    include_str!("../data/trade.tsv")
+    TRADE_MODIFIERS
         .lines()
         .filter(|l| !l.starts_with('#'))
         .filter_map(|l| l.split_once('\t'))
@@ -911,7 +916,7 @@ mod tests {
 
     /// Everything the site can search for: group, filter, option and text.
     fn site() -> Vec<[&'static str; 4]> {
-        let lines = include_str!("../data/trade-filters.tsv").lines();
+        let lines = TRADE_FILTERS.lines();
         lines
             .filter(|l| !l.starts_with('#'))
             .map(|l| {
@@ -970,7 +975,7 @@ mod tests {
             has(id, "true");
             has(id, "false");
         }
-        let modifiers = include_str!("../data/trade.tsv");
+        let modifiers = TRADE_MODIFIERS;
         let pseudo = Regex::new(r"pseudo\.pseudo_[a-z_]+").unwrap();
         for id in pseudo.find_iter(source).map(|found| found.as_str()) {
             let known = modifiers.lines().any(|l| l.split('\t').next() == Some(id));

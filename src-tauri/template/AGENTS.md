@@ -17,6 +17,13 @@ In a character's folder:
 | `guides/current.md`       | You        | The guide and stage the player follows                                                  |
 | `guides/<name>/`          | Both       | The player's files about one build, and your notes on them                              |
 
+In the top folder, for every character:
+
+| Folder    | Written by | Contents                                                                               |
+| --------- | ---------- | -------------------------------------------------------------------------------------- |
+| `prices/` | The app    | What currency and uniques sell for. Read `prices/README.md` before using it            |
+| `trade/`  | The app    | How to search the trade site for an upgrade. Read `trade/README.md` before writing one |
+
 - Never edit the app's files: it overwrites them. If the build or gear looks out of date, ask the player to import the build again in the app, or to change the item in its **Gear** tab.
 - Do not copy what the build files have into your own, such as gear, level or skills. Two copies go out of step.
 - The player adds and switches characters in the app. Do not change `active.txt` or create character folders yourself.
@@ -29,7 +36,8 @@ In a character's folder:
 2. Read `notes/current-build.md` if it exists. Otherwise read the files in `notes/gear/`. For skills, gems and passives, look in `notes/current-build.xml`.
 3. Read `notes/character.md`. If it is missing, copy `character.example.md` from the top folder to it and ask the player for what matters.
 4. Read `guides/current.md` if it exists, and judge gear, skills and upgrades against that guide and stage.
-5. If these files do not cover the question, say so. Then answer from general knowledge or a web search, and label it as such.
+5. For what something costs, what to buy or how to spend a budget, use `prices/` and `trade/`.
+6. If these files do not cover the question, say so. Then answer from general knowledge or a web search, and label it as such.
 
 If sources disagree, `current-build.md` wins for the character: it includes gear changed in the app since the build was imported, which `current-build.xml` does not. For game mechanics, prefer the source for the latest patch, and point out the conflict.
 
@@ -54,6 +62,7 @@ When judging gear, map modifiers or trial modifiers:
 - Without a source, say that the number is unverified. Never invent values for a patch.
 - Say when a source looks out of date for the current patch.
 - Blank fields are unknown: ask, do not assume.
+- Never guess a price. For rare gear, give a trade link instead.
 
 ## Build guides
 

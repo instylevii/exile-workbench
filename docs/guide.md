@@ -95,7 +95,7 @@ Listings at the same price share a row. Select it to show each one. Point to a l
 
 Characters are stored in `Exile Workbench` in Documents. **Open Folder** under **Settings** → **Data and Integrations** shows the folder, and **Choose Folder…** changes it. If the new folder has no characters, yours are copied there.
 
-To use an AI assistant, open the folder in one that works with folders, such as Claude Code or Antigravity. The app adds instructions for the assistant and never changes existing files.
+To use an AI assistant, open the folder in one that works with folders, such as Claude Code or Antigravity. The app adds instructions for the assistant, and never replaces files you have changed.
 
 Each character has a folder in `characters`:
 
@@ -106,6 +106,15 @@ Each character has a folder in `characters`:
 | `notes/gear/`             | Equipped items, one file for each slot                                                   |
 | `notes/character.md`      | Optional. Resistance totals to use when no build is imported. The app does not change it |
 | `guides/`                 | Build guides you add, for the assistant to read                                          |
+
+Two more folders are for the assistant, and the app keeps them up to date:
+
+| Folder    | Purpose                                                                                                   |
+| --------- | --------------------------------------------------------------------------------------------------------- |
+| `prices/` | What currency and uniques cost, from poe.ninja. Needs **Price Check** and a league, and is updated hourly |
+| `trade/`  | How to write trade site searches. The assistant gives you a link, and you open it                         |
+
+For example, ask "What should I upgrade with 5 Divine Orbs?" or "Write a search for crafting bases in my public stash tabs."
 
 If you chose a folder in version 0.3.0 or earlier, your first character stays directly in it. To add the instructions for an assistant, choose the folder again.
 

@@ -1,3 +1,4 @@
+mod assistant;
 mod characters;
 mod data;
 mod import;
@@ -762,6 +763,7 @@ pub fn run() {
             }
             watch_clipboard(handle.clone());
             watch_game(handle.clone());
+            assistant::watch(handle.clone());
             updates::watch(handle);
             Ok(())
         })

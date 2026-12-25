@@ -6,6 +6,10 @@ The app also ships the licences of all its Rust and npm libraries: **Settings** 
 
 Item and modifier data in `src-tauri/core/data/` is (c) Grinding Gear Games. It isn't covered by this project's MIT licence.
 
+## poe.ninja
+
+Prices, in the app and in the data folder, come from [poe.ninja](https://poe.ninja/poe2/economy) through its [public API](https://poe.ninja/docs/api). GitHub collects them once an hour for everyone.
+
 ## Path of Building Community (PoE2)
 
 `src-tauri/core/src/pob.rs` and `weapon.rs` use the catalyst table, roll rules and weapon damage rules, and the files in `src-tauri/core/data/` are made from the item data, of [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2).

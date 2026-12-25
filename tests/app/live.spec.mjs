@@ -1,4 +1,4 @@
-// Checks that the real trade site and poe.ninja still answer the way the app expects.
+// Checks that the real trade site and the collected prices still answer the way the app expects.
 // Makes one search. Run it before a release: npm run test:live
 import { copy, expect, test } from "./app.mjs";
 import { ring } from "./items.mjs";

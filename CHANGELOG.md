@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The data folder now has prices for your AI assistant: currency, uniques and everything else poe.ninja lists for the current league, its hardcore version and Standard. The app updates them every hour while **Price Check** is on.
+- Price checks use the same prices, so the app no longer contacts poe.ninja for them.
+- The folder also has a guide that helps your assistant write trade site searches for you to open, for upgrades or for what is in your public stash tabs. If you changed the folder's `AGENTS.md`, ask your assistant to read `prices/README.md` and `trade/README.md`.
+
 ## 0.4.1
 
 - Fixed: tower shields, crest shields and targes were not compared with your gear, and price checks on them could not use the base.

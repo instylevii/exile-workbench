@@ -1,4 +1,4 @@
-// Stands in for the trade site, poe.ninja and pobb.in, so tests never reach the real ones.
+// Stands in for the trade site, the collected prices and pobb.in, so tests never reach the real ones.
 import { createServer } from "node:http";
 
 const listing = (seller, amount, currency = "exalted") => ({
@@ -27,20 +27,6 @@ export const listings = [
   ...[20, 21, 22, 23, 24, 25, 26, 28].map((amount, i) => listing(`Seller${i}#1`, amount)),
 ];
 
-const currency = {
-  core: { primary: "divine", rates: { exalted: 200, chaos: 10 } },
-  items: [
-    { id: "divine", name: "Divine Orb" },
-    { id: "exalted", name: "Exalted Orb" },
-    { id: "chaos", name: "Chaos Orb" },
-  ],
-  lines: [
-    { id: "divine", primaryValue: 1, maxVolumeCurrency: "exalted" },
-    { id: "exalted", primaryValue: 0.005, maxVolumeCurrency: "divine" },
-    { id: "chaos", primaryValue: 0.1, maxVolumeCurrency: "exalted" },
-  ],
-};
-
 export async function startSites() {
   const requests = [];
   /** What each search asked for. */
@@ -61,7 +47,17 @@ export async function startSites() {
       };
       return { result: ids.map(priced) };
     }
-    if (path.startsWith("/poe.ninja/poe2/api/economy/")) return currency;
+    if (path.startsWith("/raw.githubusercontent.com/instylevii/exile-workbench/prices/Test%20League/")) {
+      const about = "# League: Test League. Updated: 2026-12-24 20:00 UTC.";
+      if (path.endsWith("/uniques.tsv")) return `${about}\nname\tbase\tdivine\n`;
+      return [
+        about,
+        "name\tdivine\tid\ttraded for",
+        "Divine Orb\t1\tdivine\texalted",
+        "Exalted Orb\t0.005\texalted\tdivine",
+        "Chaos Orb\t0.1\tchaos\texalted",
+      ].join("\n");
+    }
     if (path.startsWith("/pobb.in/")) return answers.build;
     return null;
   };

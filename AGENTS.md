@@ -19,16 +19,18 @@ Anything the next assistant needs to know belongs in this repo, not only in one 
 | `src-tauri/src/lib.rs`                               | App setup, clipboard watcher, tray, commands                                                                                |
 | `src-tauri/core/src/trade.rs`                        | Price checks: what to search the trade site for                                                                             |
 | `src-tauri/core/src/estimate.rs`, `listing.rs`       | Price checks: estimating a price, and reading the items in listings                                                         |
-| `src-tauri/core/src/market.rs`                       | Price checks: matching currency and uniques to poe.ninja's lists                                                            |
+| `src-tauri/core/src/market.rs`                       | Price checks: matching currency and uniques to poe.ninja's prices                                                           |
 | `src-tauri/src/prices.rs`                            | Price checks: searching the trade site within its limits                                                                    |
 | `src-tauri/src/titlebar.rs`                          | The title bar's buttons and snap layouts                                                                                    |
-| `src-tauri/src/ninja.rs`                             | Price checks: going prices and exchange rates from poe.ninja                                                                |
+| `src-tauri/src/ninja.rs`                             | Price checks: going prices and exchange rates, from the prices GitHub collected                                             |
 | `src-tauri/core/data/weapons.tsv`                    | Weapon damage by type, made by `scripts/weapons.mjs`                                                                        |
 | `src-tauri/core/data/mods.tsv`, `bases.tsv`          | Modifier tiers and item types, made by `scripts/mods.mjs`                                                                   |
 | `src-tauri/core/data/trade.tsv`, `trade-filters.tsv` | Every modifier, category and filter the trade site can search for, made by `scripts/trade.mjs`                              |
 | `src-tauri/src/characters.rs`                        | Adding and switching characters                                                                                             |
 | `src-tauri/src/data.rs`                              | With `characters.rs`, the only code that touches the data folder                                                            |
 | `src-tauri/template/`                                | The files an AI assistant needs, added to the data folder. Its `AGENTS.md` is for players' assistants, not for this repo    |
+| `src-tauri/src/assistant.rs`                         | Prices and the trade guide in the data folder, for AI assistants                                                            |
+| `scripts/prices.mjs`, `.github/workflows/prices.yml` | Collecting poe.ninja's prices for everyone, every hour, on the `prices` branch                                              |
 | `src-tauri/src/import.rs`                            | Importing from import codes, and pobb.in and poe.ninja links                                                                |
 | `src-tauri/src/updates.rs`                           | Checking for and installing updates                                                                                         |
 | `src-tauri/src/windows.rs`                           | Showing windows without taking focus from the game                                                                          |
@@ -48,6 +50,8 @@ Each character has a folder, `characters/<name>/`, and `characters/active.txt` n
 - `notes/character.md`: read only. Uses the `Fire/Cold/Lightning/Chaos res` table rows.
 - `guides/`: for the player and their assistant. The app doesn't read it.
 
+In the top folder, for every character, the app replaces the files in `prices/` (poe.ninja's prices, see `assistant.rs`) and `trade/` (how to search the trade site, with its lists). Assistants only give players links to searches: they never search themselves. The same goes for the player's stash: the player opens the search and copies items over. The app doesn't scan it.
+
 Folders chosen in 0.3.0 and earlier have one character straight in the data folder, with the same `notes` inside. It stays there and keeps working (the maintainer's private repo, `poe2-helper`, is one).
 
 When there is a build, it replaces `character.md` and `notes/gear/`, except for:
@@ -55,7 +59,7 @@ When there is a build, it replaces `character.md` and `notes/gear/`, except for:
 - slots in `changed.txt`. One without a saved item is empty
 - a saved copy of the same weapon, because builds don't include weapon damage and ours is an estimate
 
-The files in `src-tauri/template/` are added to the default folder, and to any other when it is chosen, so that any AI assistant can work there. Existing files are never replaced, so changes to the template only reach new folders. The app owns the build and gear, and the assistant owns `character.md` and `guides/`: each thing has one writer, so don't store it twice.
+The files in `src-tauri/template/` are added to the default folder, and to any other when it is chosen, so that any AI assistant can work there. Files the player changed are never replaced. `AGENTS.md` and `README.md` are brought up to date if they are still exactly as an older version added them: when changing those two, add the released text to `template/old/` and `OLD` in `data.rs`. The app owns the build and gear, and the assistant owns `character.md` and `guides/`: each thing has one writer, so don't store it twice.
 
 ## Names
 
@@ -96,7 +100,7 @@ Use these everywhere, so the overlay, History, Gear and Settings look like one a
 - New rules go in `core` with a test. Real item text makes the best test case.
 - Item text is untrusted: show it with `textContent`, never `innerHTML`.
 - Don't guess game numbers or item formats. Ask for a real copied item.
-- The app only goes online for updates (`updates.rs`), for prices once a league is chosen (`prices.rs`, which also lists the leagues when Settings opens with Price Check on, and `ninja.rs`, which gets each list it needs from poe.ninja's [public API](https://poe.ninja/docs/api) at most once an hour, only during a price check), and for a pobb.in or poe.ninja link the user just pasted (`import.rs`). Check a site's terms before adding it: Maxroll's don't allow automated downloads without permission. Never install an update without a click, and never fetch builds in the background.
+- The app only goes online for updates (`updates.rs`), for the data folder's prices once a league is chosen and Price Check is on (`ninja.rs`, at most once an hour, from this repo's `prices` branch), for trade site prices once a league is chosen (`prices.rs`, which also lists the leagues when Settings opens with Price Check on), and for a pobb.in or poe.ninja link the user just pasted (`import.rs`). Never get prices from poe.ninja in the app: its [API rules](https://poe.ninja/docs/api) ask desktop apps to go through their own backend, which is the `prices` branch here. Its prices change about hourly, so don't collect them more often. Check a site's terms before adding it: Maxroll's don't allow automated downloads without permission. Never install an update without a click, and never fetch builds in the background.
 - Credit code or data taken from other projects in `THIRD-PARTY.md`.
 - This repo is public: no real names, emails, PC paths, keys or personal builds in code, tests or commits.
 - Use the latest stable version of tools and libraries, and look it up rather than rely on memory. Say so first when an older one is the better choice.
@@ -136,7 +140,7 @@ Run only what the change needs. Everything runs before a release.
 | Windows, settings, item views, price checks | `npm run check` and `npm run test:app`            |
 | A release                                   | `npm run test:all`, then `npm run test:live` once |
 
-`test:app` runs the real app with [Playwright](https://playwright.dev), against stand-ins for the trade site, poe.ninja and pobb.in (`tests/app/sites.mjs`). It never reaches the real ones, but it uses the clipboard and briefly shows the overlay. GitHub runs everything except `test:live` on each push to `main` and `next-release`, and again before a release is built.
+`test:app` runs the real app with [Playwright](https://playwright.dev), against stand-ins for the trade site, the `prices` branch and pobb.in (`tests/app/sites.mjs`). It never reaches the real ones, but it uses the clipboard and briefly shows the overlay. GitHub runs everything except `test:live` on each push to `main` and `next-release`, and again before a release is built.
 
 Live searches count against the maintainer's own trade site limit. Say so before running any outside a release, use as few as possible, and never repeat them just to be sure.
 

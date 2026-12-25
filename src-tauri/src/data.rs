@@ -56,6 +56,42 @@ pub fn set_up(folder: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Files of the template as versions before 0.5.0 added them.
+const OLD: [(&str, &str, &str); 2] = [
+    (
+        "AGENTS.md",
+        include_str!("../template/old/AGENTS-0.4.md"),
+        include_str!("../template/AGENTS.md"),
+    ),
+    (
+        "README.md",
+        include_str!("../template/old/README-0.4.md"),
+        include_str!("../template/README.md"),
+    ),
+];
+
+/// Brings the template's own files up to date, unless the player has changed them.
+pub fn update_template(folder: &Path) -> Result<(), String> {
+    for (name, old, new) in OLD {
+        let file = folder.join(name);
+        let now = fs::read_to_string(&file).unwrap_or_default();
+        if now.replace("\r\n", "\n") == old {
+            write_own(&file, new)?;
+        }
+    }
+    Ok(())
+}
+
+/// Writes one of the app's own files, if it isn't the same already.
+pub fn write_own(file: &Path, text: &str) -> Result<(), String> {
+    if fs::read_to_string(file).is_ok_and(|now| now == text) {
+        return Ok(());
+    }
+    fs::create_dir_all(file.parent().unwrap())
+        .and_then(|_| fs::write(file, text))
+        .map_err(|e| format!("Unable to save {}: {e}", file.display()))
+}
+
 /// The whole imported build. AI assistants also read it, for what the summary leaves out.
 pub fn build_file(folder: &Path) -> PathBuf {
     folder.join("notes").join("current-build.xml")
@@ -328,6 +364,23 @@ mod tests {
         assert_eq!(read("notes/character.md"), "my goals");
 
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn updates_only_unchanged_template_files() {
+        let folder = std::env::temp_dir().join(format!("workbench-old-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let [(_, old_rules, new_rules), (_, old_readme, _)] = OLD;
+        assert!(old_rules != new_rules);
+        // Git may have changed its line endings.
+        fs::write(folder.join("AGENTS.md"), old_rules.replace('\n', "\r\n")).unwrap();
+        let mine = format!("{old_readme}mine");
+        fs::write(folder.join("README.md"), &mine).unwrap();
+        update_template(&folder).unwrap();
+        let read = |name: &str| fs::read_to_string(folder.join(name)).unwrap();
+        assert_eq!(read("AGENTS.md"), new_rules);
+        assert_eq!(read("README.md"), mine);
+        fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
