@@ -3,8 +3,9 @@
 name: Prices
 
 on:
+  # GitHub skips many scheduled runs, so this tries often. It only asks poe.ninja about once an hour.
   schedule:
-    - cron: "17 * * * *"
+    - cron: "7-57/10 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -20,18 +21,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Get the prices from last time
+        id: last
+        run: |
+          if git clone --quiet --depth 1 --branch prices "https://github.com/$GITHUB_REPOSITORY" "$RUNNER_TEMP/prices"; then
+            age=$(( ($(date +%s) - $(git -C "$RUNNER_TEMP/prices" log -1 --format=%ct)) / 60 ))
+            echo "They are $age minutes old"
+            if [ "$age" -lt 55 ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then echo "recent=yes" >> "$GITHUB_OUTPUT"; fi
+            rm -rf "$RUNNER_TEMP/prices/.git"
+          else
+            echo "There are none"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.last.outputs.recent != 'yes'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.last.outputs.recent != 'yes'
         with:
           node-version-file: .node-version
-      - name: Get the prices from last time
-        run: git clone --quiet --depth 1 --branch prices "https://github.com/$GITHUB_REPOSITORY" prices && rm -rf prices/.git || echo "There are none"
-      - run: node scripts/prices.mjs prices
+      - run: node scripts/prices.mjs "$RUNNER_TEMP/prices"
+        if: steps.last.outputs.recent != 'yes'
       - name: Publish the prices
+        if: steps.last.outputs.recent != 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd prices
+          cd "$RUNNER_TEMP/prices"
           git init --quiet --initial-branch=prices
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

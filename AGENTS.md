@@ -30,7 +30,7 @@ Anything the next assistant needs to know belongs in this repo, not only in one 
 | `src-tauri/src/data.rs`                              | With `characters.rs`, the only code that touches the data folder                                                            |
 | `src-tauri/template/`                                | The files an AI assistant needs, added to the data folder. Its `AGENTS.md` is for players' assistants, not for this repo    |
 | `src-tauri/src/assistant.rs`                         | Prices and the trade guide in the data folder, for AI assistants                                                            |
-| `scripts/prices.mjs`, `.github/workflows/prices.yml` | Collecting poe.ninja's prices for everyone, every hour, on the `prices` branch                                              |
+| `scripts/prices.mjs`, `.github/workflows/prices.yml` | Collecting poe.ninja's prices for everyone, hourly (it tries more often: GitHub skips runs), on the `prices` branch                                         |
 | `src-tauri/src/import.rs`                            | Importing from import codes, and pobb.in and poe.ninja links                                                                |
 | `src-tauri/src/updates.rs`                           | Checking for and installing updates                                                                                         |
 | `src-tauri/src/windows.rs`                           | Showing windows without taking focus from the game                                                                          |

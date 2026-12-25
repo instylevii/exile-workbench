@@ -1,6 +1,6 @@
 // Collects poe.ninja's prices into small files, which the app puts in the player's data folder.
 //   node scripts/prices.mjs <folder>
-// GitHub runs it every hour (.github/workflows/prices.yml), as often as poe.ninja has new prices, so
+// GitHub runs it about every hour (.github/workflows/prices.yml), as often as poe.ninja has new prices, so
 // it is asked once for everyone: https://poe.ninja/docs/api asks apps not to call it from each
 // player's PC. The folder can have the files from last time.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -102,7 +102,8 @@ for (const league of [...current, ...permanent.filter((each) => !isRecent(each))
       }
     }
   }
-  if (!rates || currency.length < 50) {
+  // Standard only ever has a few.
+  if (!rates || currency.length < (permanent.includes(league) ? 5 : 50)) {
     // Such as in the first hours of a league. The files from last time stay.
     console.log(`::warning::Only ${currency.length} prices for ${league}`);
     continue;
