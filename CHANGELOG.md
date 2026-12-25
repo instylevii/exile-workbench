@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - The data folder now has prices for your AI assistant: currency, uniques and everything else poe.ninja lists for the current league, its hardcore version and Standard. The app updates them every hour while **Price Check** is on.
 - Price checks use the same prices, so the app no longer contacts poe.ninja for them.
