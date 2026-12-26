@@ -15,6 +15,8 @@ struct Stat {
     id: &'static str,
     text: &'static str,
     shape: String,
+    /// Changes the item's own armour, damage and so on.
+    local: bool,
 }
 
 /// Every modifier the trade site can search for: its id and text.
@@ -30,10 +32,14 @@ static STATS: LazyLock<Vec<Stat>> = LazyLock::new(|| {
         // Only these are searched for.
         .filter(|(id, _)| id.starts_with("explicit.") || id.starts_with("implicit."))
         .map(|(id, text)| {
-            // Which of the two an item has isn't clear from its text, so both are searched.
-            let text = text.trim_end_matches(" (Local)");
-            let shape = shape(text);
-            Stat { id, text, shape }
+            // Which of the two an item has isn't always clear from its text.
+            let plain = text.trim_end_matches(" (Local)");
+            Stat {
+                id,
+                text: plain,
+                shape: shape(plain),
+                local: plain != text,
+            }
         })
         .collect()
 });
@@ -487,11 +493,15 @@ fn modifiers(item: &Item) -> Vec<Filter> {
             }
         }
         let wanted = shape(&m.text);
-        let same: Vec<_> = STATS
+        let mut same: Vec<_> = STATS
             .iter()
             .filter(|s| s.id.starts_with(from) && s.shape == wanted)
             .filter_map(|s| Some((s, rolled(&m.text, s.text)?)))
             .collect();
+        // Fewer ids matter: the site refuses a search that is too complex.
+        if in_total(item, m) && same.iter().any(|(s, _)| s.local) {
+            same.retain(|(s, _)| s.local);
+        }
         if let Some((stat, value)) = same.first() {
             let ids: Vec<_> = same.iter().map(|(s, _)| s.id).collect();
             let fracture: Vec<_> = ids
@@ -757,6 +767,7 @@ impl Search {
 
         let mut stats = vec![];
         let mut groups = vec![];
+        let mut all = vec![];
         let mut same_base = self.category.is_none();
         for filter in self.filters.iter().filter(|f| f.on) {
             let mut range = json!({});
@@ -769,7 +780,12 @@ impl Search {
             if filter.is_fractured() {
                 let ids = filter.fracture.iter();
                 let these: Vec<_> = ids.map(|id| json!({ "id": id, "value": range })).collect();
-                groups.push(json!({ "type": "count", "value": { "min": 1 }, "filters": these }));
+                if these.len() == 1 {
+                    all.extend(these);
+                } else {
+                    groups
+                        .push(json!({ "type": "count", "value": { "min": 1 }, "filters": these }));
+                }
                 continue;
             }
             for id in &filter.ids {
@@ -807,10 +823,17 @@ impl Search {
             query["type"] = json!(base);
         }
         let most = self.filters.iter().filter(|f| f.is_counted()).count();
+        // The site refuses a search that is too complex, and "count" costs more than "and".
+        if self.need >= most && stats.len() == most {
+            all.splice(0..0, std::mem::take(&mut stats));
+        }
+        if !all.is_empty() {
+            groups.insert(0, json!({ "type": "and", "filters": all }));
+        }
         if !stats.is_empty() {
             let need = self.need.clamp(1, most);
             let these = json!({ "type": "count", "value": { "min": need }, "filters": stats });
-            groups.insert(0, these);
+            groups.push(these);
         }
         if groups.is_empty() {
             groups.push(json!({ "type": "and", "filters": [] }));
@@ -1177,7 +1200,7 @@ mod tests {
             { "id": "implicit.stat_1416292992", "value": { "min": 2.0 } },
         ]);
         assert_eq!(q["stats"][0]["filters"], implicits);
-        assert_eq!(q["stats"][0]["value"]["min"], 2);
+        assert_eq!(q["stats"][0]["type"], "and");
         // Both can be switched off.
         for filter in &mut belt.filters {
             filter.on &= !filter.text.starts_with("Rarity: ") && !filter.text.starts_with("Base: ");
@@ -1225,7 +1248,7 @@ mod tests {
         ring.choose(&choice);
         assert_eq!(ring.query()["status"]["option"], "available");
         let group = &ring.query()["stats"][0];
-        assert_eq!(group["value"]["min"], 2);
+        assert_eq!(group["type"], "and", "all of them, in the simplest way");
         assert_eq!(group["filters"].as_array().unwrap().len(), 2);
         assert_eq!(
             group["filters"][0]["value"],
@@ -1330,21 +1353,42 @@ mod tests {
         let groups = |search: &Search| search.query()["stats"].as_array().unwrap().clone();
         let has = |groups: &[Value], id: &str| groups.iter().any(|g| g.to_string().contains(id));
         let before = groups(&search);
-        assert_eq!(before.len(), 3, "the others, then one for each");
+        // More groups make it too complex for the site.
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0]["type"], "and");
+        assert_eq!(before[0]["filters"].as_array().unwrap().len(), 5);
+        assert!(
+            has(
+                &before,
+                r#"{"id":"fractured.stat_53045048","value":{"min":117.0}}"#
+            ),
+            "its own evasion only"
+        );
         assert!(has(
             &before,
             r#"{"id":"fractured.stat_2250533757","value":{"min":30.0}}"#
         ));
         assert!(!has(&before, "explicit.stat_2250533757"));
-        assert!(!has(&before[1..], "explicit."));
+
+        // The fractured ones are needed even when not all of the others are.
+        search.need = 2;
+        let some = groups(&search);
+        assert_eq!(some.len(), 2);
+        assert_eq!(
+            (&some[0]["type"], &some[1]["type"]),
+            (&json!("and"), &json!("count"))
+        );
+        assert!(!has(&some[1..], "fractured."));
+        assert_eq!(some[0]["filters"].as_array().unwrap().len(), 2);
+        search.need = 3;
 
         // Any other can be marked, and these can be searched like any other.
         search.filters[speed].fractured = Some(false);
         search.filters[mana].fractured = Some(true);
         search.filters[mana].on = true;
         let after = groups(&search);
-        assert!(has(&after[..1], "explicit.stat_2250533757"));
-        assert!(has(&after[1..], "fractured.stat_1050105434"));
+        assert!(has(&after, "explicit.stat_2250533757"));
+        assert!(has(&after, "fractured.stat_1050105434"));
 
         // With nothing else on.
         search

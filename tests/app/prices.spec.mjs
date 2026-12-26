@@ -187,10 +187,10 @@ test("a modifier's tier can be clicked to search for it as fractured", async ({ 
 
   await prices.getByRole("button", { name: "Search", exact: true }).click();
   await expect.poll(() => sites.queries.length).toBe(2);
-  const [before, after] = sites.queries.map(({ stats }) => stats.map((group) => JSON.stringify(group.filters)));
-  expect(before.slice(1).join()).toContain("fractured.stat_2250533757");
-  expect(after[0]).toContain("explicit.stat_2250533757");
-  expect(after.slice(1).join()).toContain("fractured.stat_1050105434");
+  const [before, after] = sites.queries.map(({ stats }) => JSON.stringify(stats));
+  expect(before).toContain("fractured.stat_2250533757");
+  expect(after).toContain("explicit.stat_2250533757");
+  expect(after).toContain("fractured.stat_1050105434");
 });
 
 test("Search stands out until the results are for what is chosen", async ({ app: { overlay } }) => {
