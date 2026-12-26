@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1
 
 - **Settings** shows when the poe.ninja prices were last updated.
 - Prices are now collected every hour. Before, it could take many hours.
