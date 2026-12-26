@@ -3,8 +3,8 @@
 name: Prices
 
 on:
-  # GitHub skips many scheduled runs, so this tries often, and service/ also starts it. However it is
-  # started, it only asks poe.ninja about once an hour.
+  # service/ starts it every hour, on the hour. GitHub skips many scheduled runs, so its own schedule is
+  # only for when that stops working, such as when its key expires.
   schedule:
     - cron: "7-57/10 * * * *"
   workflow_dispatch:
@@ -28,7 +28,9 @@ jobs:
           if git clone --quiet --depth 1 --branch prices "https://github.com/$GITHUB_REPOSITORY" "$RUNNER_TEMP/prices"; then
             age=$(( ($(date +%s) - $(git -C "$RUNNER_TEMP/prices" log -1 --format=%ct)) / 60 ))
             echo "They are $age minutes old"
-            if [ "$age" -lt 55 ]; then echo "recent=yes" >> "$GITHUB_OUTPUT"; fi
+            # However it is started, poe.ninja is only asked about once an hour.
+            if [ "$GITHUB_EVENT_NAME" = schedule ]; then least=90; else least=35; fi
+            if [ "$age" -lt "$least" ]; then echo "recent=yes" >> "$GITHUB_OUTPUT"; fi
             rm -rf "$RUNNER_TEMP/prices/.git"
           else
             echo "There are none"

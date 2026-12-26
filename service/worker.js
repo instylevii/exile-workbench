@@ -1,9 +1,9 @@
-// Starts the price collection on GitHub (.github/workflows/prices.yml) about every hour, because GitHub's
-// own schedule skips most runs. It has no address, so only its timer can run it. Setup is in README.md.
+// Starts the price collection on GitHub (.github/workflows/prices.yml) every hour, on the hour, because
+// GitHub's own schedule skips most runs. It has no address, so only its timer can run it. Setup is in README.md.
 
 const REPO = "https://api.github.com/repos/instylevii/exile-workbench";
-/** poe.ninja has new prices about once an hour. */
-const OLD = 55 * 60_000;
+/** The timer also runs 10 and 20 minutes past, in case the first try failed. This skips those otherwise. */
+const OLD = 35 * 60_000;
 
 async function github(env, path, options = {}) {
   const headers = {

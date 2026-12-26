@@ -4,6 +4,6 @@
   "compatibility_date": "2026-12-25",
   "workers_dev": false,
   "preview_urls": false,
-  // It looks this often, but only starts a collection when the prices are about an hour old.
-  "triggers": { "crons": ["*/10 * * * *"] }
+  // On the hour, and two more tries that do nothing if that worked.
+  "triggers": { "crons": ["0,10,20 * * * *"] }
 }
