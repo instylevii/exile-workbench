@@ -753,6 +753,7 @@ pub fn run() {
             close_popup,
             prices::get_leagues,
             ninja::going_price,
+            ninja::price_time,
             prices::check_price,
             prices::open_trade_site,
             import::check_import,

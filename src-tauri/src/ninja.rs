@@ -44,6 +44,8 @@ struct Entry {
 pub struct Prices {
     /// The files as they were downloaded, for the data folder.
     pub texts: [String; 2],
+    /// When they were collected, such as "2026-12-25T15:58Z".
+    updated: String,
     currency: Vec<Entry>,
     uniques: Vec<Entry>,
 }
@@ -86,6 +88,17 @@ fn read(text: &str) -> Vec<Entry> {
     entries.collect()
 }
 
+/// "# League: X. Updated: 2026-12-25 15:58 UTC. …" gives "2026-12-25T15:58Z".
+fn updated(text: &str) -> Option<String> {
+    let (time, _) = text
+        .lines()
+        .next()?
+        .split_once("Updated: ")?
+        .1
+        .split_once(" UTC")?;
+    Some(format!("{}Z", time.replace(' ', "T")))
+}
+
 async fn file(client: &Client, league: &str, name: &str) -> Result<String, Missing> {
     let page = address(&format!("{PRICES}/{}/{name}", encode(league)));
     let request = client.get(page).timeout(Duration::from_secs(10));
@@ -117,6 +130,7 @@ async fn download(league: &str) -> Found {
         file(&client, league, uniques).await?,
     ];
     Ok(Arc::new(Prices {
+        updated: updated(&texts[0]).ok_or(Missing::Now)?,
         currency: read(&texts[0]),
         uniques: read(&texts[1]),
         texts,
@@ -147,6 +161,26 @@ pub async fn prices(league: &str) -> Found {
     };
     *kept = Some((league.into(), Instant::now() + wait, found.clone()));
     found
+}
+
+/// When the league's prices were collected. `refresh` downloads them again first, for a click on
+/// Refresh: the newest ones GitHub has, which can be the same.
+#[tauri::command]
+pub async fn price_time(state: State<'_, App>, refresh: bool) -> Result<String, String> {
+    let league = state.settings().league;
+    if refresh {
+        let found = Ok(download(&league).await.map_err(problem)?);
+        *KEPT.lock().await = Some((league.clone(), Instant::now() + KEEP, found));
+    }
+    let prices = prices(&league).await.map_err(problem)?;
+    Ok(prices.updated.clone())
+}
+
+fn problem(missing: Missing) -> &'static str {
+    match missing {
+        Missing::League => "There are no poe.ninja prices for this league.",
+        Missing::Now => "Unable to get poe.ninja prices. Try again in a few minutes.",
+    }
 }
 
 /// Empty if there are none. Prices still show without them.
@@ -217,10 +251,7 @@ pub async fn going_price(
     let Some((market, item)) = item.and_then(|item| Some((Market::of(&item)?, item))) else {
         return Ok(None);
     };
-    let prices = prices(&league).await.map_err(|missing| match missing {
-        Missing::League => "There are no poe.ninja prices for this league.",
-        Missing::Now => "Unable to get poe.ninja prices. Try again in a few minutes.",
-    })?;
+    let prices = prices(&league).await.map_err(problem)?;
     let Some(found) = prices.find(&item, &market) else {
         return Ok(None);
     };
@@ -285,6 +316,13 @@ mod tests {
     }
 
     #[test]
+    fn knows_when_prices_were_collected() {
+        let first = "# League: Test. Updated: 2026-12-25 15:58 UTC. 1 Divine = 3 Exalted.\nname";
+        assert_eq!(updated(first).as_deref(), Some("2026-12-25T15:58Z"));
+        assert_eq!(updated("# League: Test."), None);
+    }
+
+    #[test]
     fn prices_uniques_and_currency() {
         let currency = "# League: Test.\nname\tcategory\tdivine\texalted\tchange in 7 days (%)\tid\ttraded for\nChaos Orb\tCurrency\t0.1\t20\t-3\tchaos\texalted\nExalted Orb\tCurrency\t0.005\t1\t0\texalted\tdivine\nDivine Orb\tCurrency\t1\t200\t0\tdivine\tchaos\n";
         let uniques = "# League: Test.\nname\tbase\tcorrupted\tdivine\tlisted\nTest Song\tWarden Bow (One)\t\t3\t7\nTest Song\tWarden Bow (Two)\t\t2\t8\nTest Song\tWarden Bow\tyes\t0.01\t9\n";
@@ -292,6 +330,7 @@ mod tests {
             currency: read(currency),
             uniques: read(uniques),
             texts: Default::default(),
+            updated: String::new(),
         };
         let chaos = &prices.currency[0];
         assert_eq!(

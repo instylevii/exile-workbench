@@ -32,7 +32,7 @@ export async function startSites() {
   /** What each search asked for. */
   const queries = [];
   /** Tests change these to try other answers. */
-  const answers = { build: null, busy: false, amounts: null };
+  const answers = { build: null, busy: false, amounts: null, updated: "2026-12-24 20:00", noPrices: false };
   const answer = (path) => {
     if (path.endsWith("/data/leagues")) return { result: [{ id: "Test League", realm: "poe2" }] };
     if (path.includes("/api/trade2/search/")) {
@@ -48,7 +48,8 @@ export async function startSites() {
       return { result: ids.map(priced) };
     }
     if (path.startsWith("/raw.githubusercontent.com/instylevii/exile-workbench/prices/Test%20League/")) {
-      const about = "# League: Test League. Updated: 2026-12-24 20:00 UTC.";
+      if (answers.noPrices) return null;
+      const about = `# League: Test League. Updated: ${answers.updated} UTC.`;
       if (path.endsWith("/uniques.tsv")) return `${about}\nname\tbase\tdivine\n`;
       return [
         about,

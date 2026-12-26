@@ -68,6 +68,8 @@ Select a league in **Settings** → **Price Checks**. Copying an item then also 
 
 Unique items also show a poe.ninja price, which does not account for rolls.
 
+**Settings** → **Price Checks** shows how old the poe.ninja prices are. The app downloads them when needed, at most once an hour. **Refresh** downloads the latest available, which can be a few hours old.
+
 ### Adjust a Search
 
 - **Item level, quality, sockets, armour, evasion, energy shield and DPS:** select the name to include or exclude it, or edit its number. Only item level and DPS start included.

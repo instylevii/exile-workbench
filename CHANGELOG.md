@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Settings** shows how old the poe.ninja prices are. **Refresh** downloads the latest available.
 - Fixed: an item you copied could be listed twice in **History**.
 
 ## 0.5.0
