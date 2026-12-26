@@ -19,7 +19,7 @@ The first line of each has the league, when it was made and what a Divine Orb is
 
 ## Newer prices
 
-The app updates them every hour while it runs, if **Price Check** is on and a league is chosen under **Settings**. If they are missing or old, ask the player to start it. If the files are not here at all, poe.ninja's prices may not be collected for that league: only the current league, its hardcore version and Standard are. Standard has no uniques, and only a few currencies.
+They are collected every hour, and the app gets them while it runs, if **Price Check** is on and a league is chosen under **Settings**. If they are missing or old, ask the player to start it. If the files are not here at all, poe.ninja's prices may not be collected for that league: only the current league and its hardcore version are.
 
 If you can download files, you may get the newest ones yourself. Use the league's exact name, with `%20` for each space:
 

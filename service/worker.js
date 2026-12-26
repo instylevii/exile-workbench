@@ -22,10 +22,16 @@ export default {
     const newest = await (await github(env, "/commits/prices")).json();
     const age = Date.now() - Date.parse(newest.commit.committer.date);
     if (age < OLD) return;
-    await github(env, "/actions/workflows/prices.yml/dispatches", {
-      method: "POST",
-      body: JSON.stringify({ ref: "main" }),
-    });
+    const job = "/actions/workflows/prices.yml";
+    const start = () => github(env, `${job}/dispatches`, { method: "POST", body: JSON.stringify({ ref: "main" }) });
+    try {
+      await start();
+    } catch (error) {
+      // GitHub disables scheduled jobs in a repo with no activity for 60 days.
+      console.warn(`${error.message}. Enabling the job.`);
+      await github(env, `${job}/enable`, { method: "PUT" });
+      await start();
+    }
     console.log(`Started a collection. The prices were ${Math.round(age / 60_000)} minutes old.`);
   },
 };

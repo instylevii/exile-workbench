@@ -3,7 +3,7 @@
 // GitHub runs it about every hour (.github/workflows/prices.yml), as often as poe.ninja has new prices, so
 // it is asked once for everyone: https://poe.ninja/docs/api asks apps not to call it from each
 // player's PC. The folder can have the files from last time.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const folder = process.argv[2];
@@ -41,20 +41,12 @@ const table = (first, columns, rows) =>
 
 /** The current league, and its hardcore version. poe.ninja lists the newest first. */
 const current = (await get("leagues")).slice(0, 2).map((league) => league.id);
-/** Prices here change slowly, so they are only collected every few hours. Hardcore has none. */
-const permanent = ["Standard"].filter((league) => !current.includes(league));
-const SLOW = 5.5 * 60 * 60 * 1000;
-const isRecent = (league) => {
-  const file = join(folder, league, "uniques.tsv"); // the last one to be written
-  const updated = existsSync(file) && /Updated: (\S+) (\S+) UTC/.exec(readFileSync(file, "utf8"));
-  return updated && Date.now() - Date.parse(`${updated[1]}T${updated[2]}Z`) < SLOW;
-};
 mkdirSync(folder, { recursive: true });
 for (const { name } of readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
   // Leagues that have ended.
-  if (name !== ".git" && ![...current, ...permanent].includes(name)) rmSync(join(folder, name), { recursive: true });
+  if (name !== ".git" && !current.includes(name)) rmSync(join(folder, name), { recursive: true });
 }
-for (const league of [...current, ...permanent.filter((each) => !isRecent(each))]) {
+for (const league of current) {
   const currency = [];
   const uniques = [];
   let rates;
@@ -102,8 +94,7 @@ for (const league of [...current, ...permanent.filter((each) => !isRecent(each))
       }
     }
   }
-  // Standard only ever has a few.
-  if (!rates || currency.length < (permanent.includes(league) ? 5 : 50)) {
+  if (!rates || currency.length < 50) {
     // Such as in the first hours of a league. The files from last time stay.
     console.log(`::warning::Only ${currency.length} prices for ${league}`);
     continue;
