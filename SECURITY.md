@@ -13,7 +13,7 @@ Only the latest release receives security fixes.
   - **GitHub:** checks for and downloads updates. Automatic checks can be turned off in **Settings**.
   - **pobb.in and poe.ninja:** fetch a build when you import its link. Import codes are read locally.
   - **pathofexile.com:** provides the list of leagues when **Settings** is opened with **Price Check** on. Once a league is selected, price checks send the stats of the copied item.
-  - **poe.ninja:** provides price lists for the selected league. It does not receive the copied item.
+  - **GitHub, for prices:** provides poe.ninja's price lists for the selected league. It does not receive the copied item.
 
 Your account name is stored only on your PC. Turning off **Price Check** stops all price and league requests.
 

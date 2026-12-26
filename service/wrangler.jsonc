@@ -2,7 +2,8 @@
   "name": "exile-workbench-prices",
   "main": "worker.js",
   "compatibility_date": "2026-12-25",
-  "workers_dev": true,
+  "workers_dev": false,
+  "preview_urls": false,
   // It looks this often, but only starts a collection when the prices are about an hour old.
   "triggers": { "crons": ["*/10 * * * *"] }
 }

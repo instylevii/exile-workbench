@@ -68,7 +68,7 @@ Select a league in **Settings** → **Price Checks**. Copying an item then also 
 
 Unique items also show a poe.ninja price, which does not account for rolls.
 
-**Settings** → **Price Checks** shows how old the poe.ninja prices are. The app checks for newer ones every 15 minutes, and **Refresh** checks now. The latest available can be a few hours old.
+**Settings** → **Price Checks** shows how old the poe.ninja prices are. They are collected about every hour, and the app checks for newer ones every 15 minutes. **Refresh** checks now.
 
 ### Adjust a Search
 
@@ -111,10 +111,10 @@ Each character has a folder in `characters`:
 
 Two more folders are for the assistant, and the app keeps them up to date:
 
-| Folder    | Purpose                                                                                                            |
-| --------- | ------------------------------------------------------------------------------------------------------------------ |
-| `prices/` | What currency and uniques cost, from poe.ninja. Needs **Price Check** and a league, and is updated every few hours |
-| `trade/`  | How to write trade site searches. The assistant gives you a link, and you open it                                  |
+| Folder    | Purpose                                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------------------- |
+| `prices/` | What currency and uniques cost, from poe.ninja. Needs **Price Check** and a league, and is updated about every hour |
+| `trade/`  | How to write trade site searches. The assistant gives you a link, and you open it                                   |
 
 For example, ask "What should I upgrade with 5 Divine Orbs?" or "Write a search for crafting bases in my public stash tabs."
 

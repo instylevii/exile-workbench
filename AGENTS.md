@@ -13,29 +13,29 @@ Anything the next assistant needs to know belongs in this repo, not only in one 
 
 ## Layout
 
-| Path                                                 | Contents                                                                                                                    |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `src-tauri/core/`                                    | Item parsing and comparison rules. Pure Rust: no UI, OS or file access                                                      |
-| `src-tauri/src/lib.rs`                               | App setup, clipboard watcher, tray, commands                                                                                |
-| `src-tauri/core/src/trade.rs`                        | Price checks: what to search the trade site for                                                                             |
-| `src-tauri/core/src/estimate.rs`, `listing.rs`       | Price checks: estimating a price, and reading the items in listings                                                         |
-| `src-tauri/core/src/market.rs`                       | Price checks: matching currency and uniques to poe.ninja's prices                                                           |
-| `src-tauri/src/prices.rs`                            | Price checks: searching the trade site within its limits                                                                    |
-| `src-tauri/src/titlebar.rs`                          | The title bar's buttons and snap layouts                                                                                    |
-| `src-tauri/src/ninja.rs`                             | Price checks: going prices and exchange rates, from the prices GitHub collected                                             |
-| `src-tauri/core/data/weapons.tsv`                    | Weapon damage by type, made by `scripts/weapons.mjs`                                                                        |
-| `src-tauri/core/data/mods.tsv`, `bases.tsv`          | Modifier tiers and item types, made by `scripts/mods.mjs`                                                                   |
-| `src-tauri/core/data/trade.tsv`, `trade-filters.tsv` | Every modifier, category and filter the trade site can search for, made by `scripts/trade.mjs`                              |
-| `src-tauri/src/characters.rs`                        | Adding and switching characters                                                                                             |
-| `src-tauri/src/data.rs`                              | With `characters.rs`, the only code that touches the data folder                                                            |
-| `src-tauri/template/`                                | The files an AI assistant needs, added to the data folder. Its `AGENTS.md` is for players' assistants, not for this repo    |
-| `src-tauri/src/assistant.rs`                         | Prices and the trade guide in the data folder, for AI assistants                                                            |
-| `scripts/prices.mjs`, `.github/workflows/prices.yml` | Collecting poe.ninja's prices for everyone, hourly (it tries more often: GitHub skips runs), on the `prices` branch         |
-| `src-tauri/src/import.rs`                            | Importing from import codes, and pobb.in and poe.ninja links                                                                |
-| `src-tauri/src/updates.rs`                           | Checking for and installing updates                                                                                         |
-| `src-tauri/src/windows.rs`                           | Showing windows without taking focus from the game                                                                          |
-| `tests/app/`                                         | Tests that run the real app                                                                                                 |
-| `src/`                                               | Interface: `main.ts` (window), `popup.ts` (overlay), `menu.ts` (tray menu), `report.ts`, `prices.ts` and `item.ts` (shared) |
+| Path                                                 | Contents                                                                                                                                                    |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src-tauri/core/`                                    | Item parsing and comparison rules. Pure Rust: no UI, OS or file access                                                                                      |
+| `src-tauri/src/lib.rs`                               | App setup, clipboard watcher, tray, commands                                                                                                                |
+| `src-tauri/core/src/trade.rs`                        | Price checks: what to search the trade site for                                                                                                             |
+| `src-tauri/core/src/estimate.rs`, `listing.rs`       | Price checks: estimating a price, and reading the items in listings                                                                                         |
+| `src-tauri/core/src/market.rs`                       | Price checks: matching currency and uniques to poe.ninja's prices                                                                                           |
+| `src-tauri/src/prices.rs`                            | Price checks: searching the trade site within its limits                                                                                                    |
+| `src-tauri/src/titlebar.rs`                          | The title bar's buttons and snap layouts                                                                                                                    |
+| `src-tauri/src/ninja.rs`                             | Price checks: going prices and exchange rates, from the prices GitHub collected                                                                             |
+| `src-tauri/core/data/weapons.tsv`                    | Weapon damage by type, made by `scripts/weapons.mjs`                                                                                                        |
+| `src-tauri/core/data/mods.tsv`, `bases.tsv`          | Modifier tiers and item types, made by `scripts/mods.mjs`                                                                                                   |
+| `src-tauri/core/data/trade.tsv`, `trade-filters.tsv` | Every modifier, category and filter the trade site can search for, made by `scripts/trade.mjs`                                                              |
+| `src-tauri/src/characters.rs`                        | Adding and switching characters                                                                                                                             |
+| `src-tauri/src/data.rs`                              | With `characters.rs`, the only code that touches the data folder                                                                                            |
+| `src-tauri/template/`                                | The files an AI assistant needs, added to the data folder. Its `AGENTS.md` is for players' assistants, not for this repo                                    |
+| `src-tauri/src/assistant.rs`                         | Prices and the trade guide in the data folder, for AI assistants                                                                                            |
+| `scripts/prices.mjs`, `.github/workflows/prices.yml` | Collecting poe.ninja's prices for everyone, about hourly, on the `prices` branch. GitHub skips most scheduled runs, so `service/` starts it from Cloudflare |
+| `src-tauri/src/import.rs`                            | Importing from import codes, and pobb.in and poe.ninja links                                                                                                |
+| `src-tauri/src/updates.rs`                           | Checking for and installing updates                                                                                                                         |
+| `src-tauri/src/windows.rs`                           | Showing windows without taking focus from the game                                                                                                          |
+| `tests/app/`                                         | Tests that run the real app                                                                                                                                 |
+| `src/`                                               | Interface: `main.ts` (window), `popup.ts` (overlay), `menu.ts` (tray menu), `report.ts`, `prices.ts` and `item.ts` (shared)                                 |
 
 ## Data folder contract
 
