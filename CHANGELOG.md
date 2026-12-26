@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.2
 
 - Price checks search for fractured modifiers as fractured. Select a modifier's tier to mark or unmark it.
 - **Open in Browser** lists modifiers in the same order as the app.
