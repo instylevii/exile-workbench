@@ -80,6 +80,22 @@ interface Going {
   change: number | null;
   listed: number | null;
 }
+/** Mirrors src-tauri/src/history.rs. */
+export interface Checked {
+  /** Milliseconds since 1970. */
+  at: number;
+  /** The lowest and highest in each currency, the main one first. */
+  prices: [Amount, Amount][];
+  /** Only for the trade site. The others are from poe.ninja. */
+  search: {
+    league: string;
+    total: number;
+    rough: boolean;
+    listings: Listings;
+    filters: [text: string, min: number | null, max: number | null, fractured: boolean][];
+    need: [number, number];
+  } | null;
+}
 /** What the overlay does differently. */
 export interface Place {
   /** The panel's size may have changed. */
@@ -103,8 +119,8 @@ const LISTINGS: [Listings, string][] = [
   ["both", "Instant Buyout and In Person"],
 ];
 
-function age(date: string) {
-  const minutes = Math.max(0, (Date.now() - Date.parse(date)) / 60_000);
+export function age(date: string | number) {
+  const minutes = Math.max(0, (Date.now() - new Date(date).getTime()) / 60_000);
   if (minutes < 1) return "Just now";
   if (minutes < 60) return `${Math.floor(minutes)}m ago`;
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h ago`;
@@ -151,16 +167,53 @@ function detailsCard(listing: Listing) {
   return card;
 }
 
+const priceRange = ([low, high]: [Amount, Amount]) =>
+  low.amount === high.amount ? amountText(low) : `${amountOnly(low)} - ${amountText(high)}`;
+const found = (total: number, league: string) =>
+  `${total.toLocaleString()}${total >= MOST_COUNTED ? "+" : ""} found in ${league}`;
+
+/** An item's price checks for History: each price, where and when it is from, then what was searched for. */
+export function checkedList(checks: Checked[]) {
+  const list = el("div", "checked");
+  if (checks.length) list.append(sectionHeading("Price Checks"));
+  for (const { at, prices, search } of checks) {
+    const row = el("div");
+    const price = prices.length ? priceRange(prices[0]) : search?.total ? "No Estimate" : "No Results";
+    row.append(el("strong", "", price), " ");
+    if (search?.rough) row.append(el("span", "badge warn", "Rough"), " ");
+    const time = el("time", "", age(at).toLowerCase()) as HTMLTimeElement;
+    time.dateTime = new Date(at).toISOString();
+    const source = el("span", "muted", search ? "Trade Site, " : "poe.ninja, ");
+    source.append(time);
+    if (search) source.append(`, ${found(search.total, search.league)}`);
+    row.append(source);
+    list.append(row);
+    if (search) list.append(el("div", "muted", searchedFor(search)));
+  }
+  return list;
+}
+
+/** Such as "Rare, Item Level (75+), Instant Buyout". */
+function searchedFor({ filters, listings, need: [need, counted] }: NonNullable<Checked["search"]>) {
+  const texts = filters.map(([text, min, max, fractured]) => {
+    // The buttons don't say these either.
+    const name = min === null ? text.replace(/^(Rarity|Base): /, "") : text.replace(/^(Sockets|Quality) [\d.]+$/, "$1");
+    const limits = max === null ? (min === null ? "" : ` (${min}+)`) : ` (${min ?? 0}-${max})`;
+    return `${name}${limits}${fractured ? " Fractured" : ""}`;
+  });
+  if (need < counted) texts.push(`${need} of ${counted} modifiers`);
+  texts.push(LISTINGS.find(([id]) => id === listings)![1]);
+  return texts.join(", ");
+}
+
 /** The estimated price, then what it is based on. */
 function estimateRows({ total, estimate }: Prices, league: string) {
   const answer = el("div");
   const rows = [answer];
-  const notes = [`${total.toLocaleString()}${total >= MOST_COUNTED ? "+" : ""} found in ${league}`];
+  const notes = [found(total, league)];
   if (estimate) {
     const { prices, rough, ignored } = estimate;
-    const [main, ...others] = prices.map(([low, high]) =>
-      low.amount === high.amount ? amountText(low) : `${amountOnly(low)} - ${amountText(high)}`,
-    );
+    const [main, ...others] = prices.map(priceRange);
     answer.append(el("strong", "estimate", main));
     if (rough) answer.append(" ", el("span", "badge warn", "Rough"));
     if (others.length) rows.push(otherCurrencies(others));
@@ -344,7 +397,7 @@ export function pricePanel(report: Report, league: string, place: Place = inWind
 }
 
 /** What to search for, and what it found. Only searches when asked to, because the trade site limits how often. */
-function searchPanel(report: Report, league: string, place: Place, found: (prices: Prices) => void) {
+function searchPanel(report: Report, league: string, place: Place, onFound: (prices: Prices) => void) {
   const search = structuredClone(report.search!);
   const { filters } = search;
   const unique = report.rarity === "unique";
@@ -629,7 +682,7 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
       show(...estimateRows(prices, league));
       results.replaceChildren(...listingRows(prices, place));
       place.resized();
-      found(prices);
+      onFound(prices);
     } catch (error) {
       say(String(error), "bad");
     }

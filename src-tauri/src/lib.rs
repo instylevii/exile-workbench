@@ -1,6 +1,7 @@
 mod assistant;
 mod characters;
 mod data;
+mod history;
 mod import;
 mod ninja;
 mod prices;
@@ -20,7 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber;
-use workbench_core::Build;
+use workbench_core::{Build, Report};
 
 const POLL: Duration = Duration::from_millis(150);
 /// The same text again this soon is still the same copy.
@@ -48,6 +49,7 @@ impl Synced {
 struct App {
     settings: Mutex<Settings>,
     settings_file: PathBuf,
+    history: history::History,
     default_folder: PathBuf,
     synced: Mutex<Synced>,
     /// Where the cursor was when the last item was copied.
@@ -267,24 +269,37 @@ fn apply_settings(app: &AppHandle, new: Settings) -> Result<(), String> {
     Ok(())
 }
 
-fn on_copied(app: &AppHandle, text: &str) {
-    let state = app.state::<App>();
+/// Everything there is to say about an item, with the player's settings.
+fn check(state: &App, text: &str) -> Option<Report> {
     let settings = state.settings();
-    if !settings.compare && !settings.price_check {
-        return; // nothing to show
-    }
     // Without a data folder there is still a report, just nothing to compare with.
-    let folder = character_folder(&state).unwrap_or_default();
-    let Some(mut report) = data::check_item(&folder, state.build().as_ref(), text) else {
-        return;
-    };
+    let folder = character_folder(state).unwrap_or_default();
+    let mut report = data::check_item(&folder, state.build().as_ref(), text)?;
     if let Some(search) = &mut report.search {
         search.accept(&settings.lowest_roll);
         search.listings = settings.listings;
     }
-    *state.cursor.lock().unwrap() = windows::cursor();
+    Some(report)
+}
+
+fn on_copied(app: &AppHandle, text: &str) {
+    let state = app.state::<App>();
+    let settings = state.settings();
+    let Some(report) = check(&state, text) else {
+        return;
+    };
     // The main window always gets it for the history. The popup answers with place_popup.
-    let _ = app.emit_to("main", "report", &report);
+    let shown = history::Shown {
+        id: state.history.add(&report.text),
+        report,
+        prices: vec![],
+    };
+    let _ = app.emit_to("main", "report", &shown);
+    let report = shown.report;
+    if !settings.compare && !settings.price_check {
+        return; // nothing else to show
+    }
+    *state.cursor.lock().unwrap() = windows::cursor();
     let mode = settings.mode;
     if mode != Mode::Popup {
         if let Some(main) = app.get_webview_window("main") {
@@ -703,6 +718,7 @@ pub fn run() {
     let state = App {
         settings: Mutex::new(Settings::load(&settings_file)),
         default_folder: default_folder(&settings_file),
+        history: history::History::load(settings_file.with_file_name("history.json")),
         settings_file,
         synced: Mutex::default(),
         cursor: Mutex::new((0, 0)),
@@ -736,6 +752,8 @@ pub fn run() {
             add_character,
             choose_character,
             get_gear,
+            history::get_history,
+            history::clear_history,
             equip,
             unequip,
             use_build_item,

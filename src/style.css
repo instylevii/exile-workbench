@@ -302,6 +302,16 @@ button.busy:disabled {
   align-items: start;
   column-gap: 8px;
 }
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+/* The open price panel says it already. */
+.card:has(> .prices) > .checked {
+  display: none;
+}
 #gear {
   columns: 27rem;
   column-gap: 8px;

@@ -23,8 +23,12 @@
     </header>
     <main>
       <section id="history">
-        <p id="watching" role="status"></p>
-        <div id="cards"><p class="empty">The last 20 items you copy are kept here until you exit the app.</p></div>
+        <div class="top">
+          <p id="watching" role="status"></p>
+          <button id="clear-history" type="button" hidden>Clear History</button>
+        </div>
+        <p id="no-history" class="empty" hidden>The last 100 items you copy are kept here.</p>
+        <div id="cards"></div>
       </section>
       <section id="gear" hidden></section>
       <section id="settings" hidden>

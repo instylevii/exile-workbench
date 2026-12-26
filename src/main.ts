@@ -3,7 +3,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open } from "@tauri-apps/plugin-dialog";
 import { el, itemCard, type ShownItem, slotLabel, titleCase } from "./item";
-import { hasPrice, type Listings, pricePanel } from "./prices";
+import { age, type Checked, checkedList, hasPrice, type Listings, pricePanel } from "./prices";
 import { plainCard, type Report, reportCard } from "./report";
 
 interface Settings {
@@ -49,9 +49,19 @@ interface GearSlot extends Omit<ShownItem, "name"> {
   canAdd: boolean;
 }
 
-const HISTORY_SIZE = 20;
+/** An item in History. */
+interface Logged {
+  id: number;
+  report: Report;
+  prices: Checked[];
+}
+
+/** The same as in src-tauri/src/history.rs. */
+const HISTORY_SIZE = 100;
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const cards = $("#cards");
+const noHistory = $("#no-history");
+const clearHistory = $("#clear-history");
 const gear = $("#gear");
 const message = $("#message");
 const importMessage = $("#import-message");
@@ -281,8 +291,9 @@ function priceCheck(card: HTMLElement, report: Report) {
   else card.append(pricePanel(report, settings.league));
 }
 
-function addReport(report: Report) {
-  cards.querySelector(".empty")?.remove();
+const cardOf = (id: number) => cards.querySelector(`[data-id="${id}"]`);
+
+function historyCard({ id, report, prices }: Logged) {
   const card = settings.compare ? reportCard(report) : plainCard(report);
   const priced = settings.priceCheck && hasPrice(report);
   const actions = el("div", "actions");
@@ -301,14 +312,56 @@ function addReport(report: Report) {
     button.addEventListener("click", () => priceCheck(card, report));
     actions.append(button);
   }
+  card.append(checkedList(prices));
   if (actions.children.length) card.append(actions);
+  card.dataset.id = String(id);
+  return card;
+}
+
+function showEmpty() {
+  const empty = !cards.children.length;
+  noHistory.hidden = !empty;
+  clearHistory.hidden = empty;
+}
+
+function addReport(logged: Logged) {
+  const { report } = logged;
+  const card = historyCard(logged);
   cards.prepend(card);
+  while (cards.children.length > HISTORY_SIZE) cards.lastElementChild!.remove();
+  showEmpty();
+  if (!settings.compare && !settings.priceCheck) return;
   // The window has just come up to show this item.
   if (settings.mode !== "popup") showTab("history");
   // Without the overlay, this is where its price shows.
-  if (settings.mode === "window" && settings.league && priced) priceCheck(card, report);
-  while (cards.children.length > HISTORY_SIZE) cards.lastElementChild!.remove();
+  if (settings.mode === "window" && settings.league && settings.priceCheck && hasPrice(report)) {
+    priceCheck(card, report);
+  }
 }
+
+/** The items from before the app was started. */
+async function loadHistory() {
+  const logged = await invoke<Logged[]>("get_history");
+  // One copied while they loaded is there already.
+  cards.append(
+    ...logged
+      .reverse()
+      .filter(({ id }) => !cardOf(id))
+      .map(historyCard),
+  );
+  showEmpty();
+}
+
+clearHistory.addEventListener("click", () =>
+  attempt(async () => {
+    await invoke("clear_history");
+    cards.replaceChildren();
+    showEmpty();
+  }),
+);
+setInterval(() => {
+  for (const time of cards.querySelectorAll("time")) time.textContent = age(time.dateTime).toLowerCase();
+}, 60_000);
 
 function describeBuild(status: Status) {
   if (status.buildError) return status.buildError;
@@ -630,7 +683,10 @@ void self.listen<number>("update-progress", ({ payload }) => {
   install.style.setProperty("--done", `${payload}%`);
   install.textContent = payload < 100 ? `Downloading… ${payload}%` : "Installing…";
 });
-void self.listen<Report>("report", ({ payload }) => addReport(payload));
+void self.listen<Logged>("report", ({ payload }) => addReport(payload));
+void self.listen<Omit<Logged, "report">>("priced", ({ payload: { id, prices } }) => {
+  cardOf(id)?.querySelector(".checked")?.replaceWith(checkedList(prices));
+});
 void self.listen<boolean>("game-active", ({ payload }) => showWatching(payload));
 void self.listen("settings-changed", () => attempt(async () => void (await refresh())));
 
@@ -644,4 +700,5 @@ void attempt(async () => {
     showTab("settings");
     say("Import a build to begin.");
   }
+  await loadHistory();
 });

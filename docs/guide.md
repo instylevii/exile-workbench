@@ -12,7 +12,7 @@
 | ------------------------------- | ------------------------------------------------------------------------------------------- |
 | Evaluate an item                | Hover over it in game and press `Ctrl+C`                                                    |
 | Close the overlay               | Press `Esc` or click outside it                                                             |
-| Review recent items             | Open **History**, which keeps the last 20 items until the app exits                         |
+| Review recent items and prices  | Open **History**, which keeps the last 100 items and their price checks                     |
 | Update equipped gear            | Copy the item in game, then select **Set as …** in **History**                              |
 | Add, change or remove an item   | Open **Gear**                                                                               |
 | Choose what is shown, and where | **Settings** → **Item Results** and **Price Checks**                                        |

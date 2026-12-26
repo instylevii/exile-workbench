@@ -1,6 +1,7 @@
 //! Going prices and exchange rates from poe.ninja. GitHub collects them for everyone every hour, with
 //! `scripts/prices.mjs`: poe.ninja asks apps not to call it from each player's PC.
 
+use crate::history::{log_price, Checked};
 use crate::import::{address, web_client};
 use crate::prices::{amount, currencies, usual, Amount, LEAST};
 use crate::App;
@@ -10,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 use tauri::async_runtime::Mutex;
-use tauri::State;
+use tauri::{AppHandle, State};
 use workbench_core::{encode, parse_item, Item, Market};
 
 const PRICES: &str = "raw.githubusercontent.com/instylevii/exile-workbench/prices";
@@ -237,6 +238,7 @@ pub struct Going {
 /// `None` if poe.ninja doesn't have it.
 #[tauri::command]
 pub async fn going_price(
+    app: AppHandle,
     state: State<'_, App>,
     text: String,
     currency: Option<String>,
@@ -258,8 +260,10 @@ pub async fn going_price(
         let shown = currencies(shown, worth, &rates).filter(|c| !itself(c));
         shown.filter_map(|c| amount(worth, c, &rates)).collect()
     };
+    let price = in_each(found.worth);
+    log_price(&app, &text, Checked::ninja(&price));
     Ok(Some(Going {
-        price: in_each(found.worth),
+        price,
         stack: (market.count > 1).then(|| in_each(found.worth * f64::from(market.count))),
         change: found.change,
         listed: found.listed,

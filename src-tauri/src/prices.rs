@@ -1,6 +1,7 @@
 //! Looks up prices on the trade site. Only for a search the player clicked, and never faster
 //! than the site allows.
 
+use crate::history::{log_price, now, Checked};
 use crate::import::{address, web_client};
 use crate::ninja::{self, Rates};
 use crate::{windows, App};
@@ -14,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{AppHandle, State};
 use workbench_core::{encode, estimate, listed_item, Choice, Listed, Search};
 
 const API: &str = "www.pathofexile.com/api/trade2";
@@ -166,8 +167,8 @@ static FETCHES: Shared<Limiter> =
     LazyLock::new(|| Mutex::new(Limiter::new(&[(12, 4), (16, 12), (50, 300), (1000, 21600)])));
 /// When the latest request goes out.
 static LATEST: Shared<Option<Instant>> = LazyLock::new(Mutex::default);
-/// Recent answers by their league and search, oldest first.
-static KEPT: Shared<VecDeque<(String, Instant, Prices)>> = LazyLock::new(Mutex::default);
+/// Recent answers by their league and search, oldest first. Also has when, in milliseconds since 1970.
+static KEPT: Shared<VecDeque<(String, Instant, u64, Prices)>> = LazyLock::new(Mutex::default);
 static LEAGUES: Shared<Vec<String>> = LazyLock::new(Mutex::default);
 
 #[derive(Clone, Serialize)]
@@ -190,7 +191,7 @@ pub struct Listing {
     item: Listed,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Amount {
     pub amount: f64,
     currency: String,
@@ -199,9 +200,9 @@ pub struct Amount {
 #[derive(Clone, Serialize)]
 pub struct Estimated {
     /// The lowest and highest, in each currency. The first is the one most listings ask for.
-    prices: Vec<(Amount, Amount)>,
+    pub prices: Vec<(Amount, Amount)>,
     /// There are few listings, or their prices are far apart.
-    rough: bool,
+    pub rough: bool,
     /// How many listings were too cheap to count.
     ignored: usize,
 }
@@ -513,6 +514,7 @@ async fn wait_for_turn(waiting: &Channel<()>, block: &Path) -> Result<(), String
 /// `waiting` is told when the search has to wait for its turn.
 #[tauri::command]
 pub async fn check_price(
+    app: AppHandle,
     state: State<'_, App>,
     text: String,
     choice: Option<Choice>,
@@ -526,14 +528,22 @@ pub async fn check_price(
     let client = web_client().map_err(problem)?;
     let known = {
         let mut kept = KEPT.lock().unwrap();
-        kept.retain(|(_, when, _)| when.elapsed() < KEEP);
-        let same = kept.iter().find(|(k, _, _)| *k == key);
-        same.map(|(_, _, prices)| prices.clone())
+        kept.retain(|(_, when, _, _)| when.elapsed() < KEEP);
+        let same = kept.iter().find(|(k, _, _, _)| *k == key);
+        same.map(|(_, _, at, prices)| (*at, prices.clone()))
     };
-    if let Some(mut prices) = known {
+    let log = |at,
+               Prices {
+                   total, estimate, ..
+               }: &Prices| {
+        let checked = Checked::site(at, &league, &search, *total, estimate.as_ref());
+        log_price(&app, &text, checked);
+    };
+    if let Some((at, mut prices)) = known {
         // The account name may have changed since.
         let rates = ninja::rates(&league).await;
         prices.estimate = judge(&mut prices.listings, &account, &rates);
+        log(at, &prices);
         return Ok(prices);
     }
     wait_for_turn(&waiting, &block).await?;
@@ -562,8 +572,10 @@ pub async fn check_price(
         listings,
         estimate,
     };
+    let at = now();
+    log(at, &prices);
     let mut kept = KEPT.lock().unwrap();
-    kept.push_back((key, Instant::now(), prices.clone()));
+    kept.push_back((key, Instant::now(), at, prices.clone()));
     if kept.len() > MAX_KEPT {
         kept.pop_front();
     }

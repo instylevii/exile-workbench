@@ -87,10 +87,10 @@ test.describe("with comparisons off", () => {
 test.describe("with everything off", () => {
   test.use({ settings: { compare: false, priceCheck: false } });
 
-  test("copying does nothing", async ({ app: { main, overlay } }) => {
+  test("copying only adds the item to History", async ({ app: { main, overlay } }) => {
     copy(boots);
-    await main.waitForTimeout(1500);
+    await expect(main.locator("#cards .card")).toContainText("Carrion Span");
+    await main.waitForTimeout(500);
     await expect(overlay.locator(".card")).toHaveCount(0);
-    await expect(main.locator("#cards .card")).toHaveCount(0);
   });
 });
