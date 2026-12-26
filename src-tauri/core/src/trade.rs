@@ -765,9 +765,14 @@ impl Search {
             query["filters"]["misc_filters"]["filters"][*id] = json!({ "option": "false" });
         }
 
-        let mut stats = vec![];
-        let mut groups = vec![];
+        let counted = || self.filters.iter().filter(|f| f.is_counted());
+        let most = counted().count();
+        // The site refuses a search that is too complex, and "count" costs more than "and".
+        let need_all = self.need >= most && counted().all(|f| f.ids.len() == 1);
+        // What an item must have, and what it must have some of. Both are in the app's order.
         let mut all = vec![];
+        let mut some = vec![];
+        let mut groups = vec![];
         let mut same_base = self.category.is_none();
         for filter in self.filters.iter().filter(|f| f.on) {
             let mut range = json!({});
@@ -788,6 +793,7 @@ impl Search {
                 }
                 continue;
             }
+            let stats = if need_all { &mut all } else { &mut some };
             for id in &filter.ids {
                 let group = match filter.place {
                     Place::Stat if any => {
@@ -822,17 +828,12 @@ impl Search {
         if let Some(base) = self.base.as_ref().filter(|_| same_base) {
             query["type"] = json!(base);
         }
-        let most = self.filters.iter().filter(|f| f.is_counted()).count();
-        // The site refuses a search that is too complex, and "count" costs more than "and".
-        if self.need >= most && stats.len() == most {
-            all.splice(0..0, std::mem::take(&mut stats));
-        }
         if !all.is_empty() {
             groups.insert(0, json!({ "type": "and", "filters": all }));
         }
-        if !stats.is_empty() {
+        if !some.is_empty() {
             let need = self.need.clamp(1, most);
-            let these = json!({ "type": "count", "value": { "min": need }, "filters": stats });
+            let these = json!({ "type": "count", "value": { "min": need }, "filters": some });
             groups.push(these);
         }
         if groups.is_empty() {
@@ -1356,7 +1357,26 @@ mod tests {
         // More groups make it too complex for the site.
         assert_eq!(before.len(), 1);
         assert_eq!(before[0]["type"], "and");
-        assert_eq!(before[0]["filters"].as_array().unwrap().len(), 5);
+        let ids = |group: &Value| {
+            let filters = group["filters"].as_array().unwrap().iter();
+            let ids = filters.map(|f| f["id"].as_str().unwrap().to_string());
+            ids.collect::<Vec<_>>()
+        };
+        let shown = search.filters.iter().filter(|f| f.on && f.counted);
+        let shown = shown.map(|f| {
+            if f.is_fractured() {
+                f.fracture[0]
+            } else {
+                f.ids[0]
+            }
+        });
+        assert_eq!(
+            ids(&before[0]),
+            shown.collect::<Vec<_>>(),
+            "in the app's order"
+        );
+        assert_eq!(ids(&before[0]).len(), 5);
+        assert!(ids(&before[0])[0].starts_with("fractured."));
         assert!(
             has(
                 &before,

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Price checks search for fractured modifiers as fractured. Select a modifier's tier to mark or unmark it.
+- **Open in Browser** lists modifiers in the same order as the app.
 - Fixed: "Fractured Item" was listed as a modifier.
 
 ## 0.5.1
