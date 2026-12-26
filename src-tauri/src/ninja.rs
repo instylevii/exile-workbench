@@ -15,7 +15,7 @@ use workbench_core::{encode, parse_item, Item, Market};
 
 const PRICES: &str = "raw.githubusercontent.com/instylevii/exile-workbench/prices";
 pub const FILES: [&str; 2] = ["currency.tsv", "uniques.tsv"];
-const KEEP: Duration = Duration::from_secs(60 * 60);
+const KEEP: Duration = Duration::from_secs(15 * 60);
 /// How soon to ask again when they couldn't be downloaded.
 const RETRY: Duration = Duration::from_secs(5 * 60);
 /// The real files are under 0.5 MB.
@@ -137,7 +137,7 @@ async fn download(league: &str) -> Found {
     }))
 }
 
-/// A league's prices, downloaded at most once an hour.
+/// A league's prices, downloaded at most every 15 minutes.
 pub async fn prices(league: &str) -> Found {
     // Held while downloading, so that only one does.
     let mut kept = KEPT.lock().await;

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Settings** shows how old the poe.ninja prices are. **Refresh** downloads the latest available.
+- The app checks for newer poe.ninja prices every 15 minutes instead of every hour.
 - Fixed: an item you copied could be listed twice in **History**.
 
 ## 0.5.0
