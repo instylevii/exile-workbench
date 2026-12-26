@@ -163,15 +163,10 @@ pub async fn prices(league: &str) -> Found {
     found
 }
 
-/// When the league's prices were collected. `refresh` downloads them again first, for a click on
-/// Refresh: the newest ones GitHub has, which can be the same.
+/// When the league's prices were collected.
 #[tauri::command]
-pub async fn price_time(state: State<'_, App>, refresh: bool) -> Result<String, String> {
+pub async fn price_time(state: State<'_, App>) -> Result<String, String> {
     let league = state.settings().league;
-    if refresh {
-        let found = Ok(download(&league).await.map_err(problem)?);
-        *KEPT.lock().await = Some((league.clone(), Instant::now() + KEEP, found));
-    }
     let prices = prices(&league).await.map_err(problem)?;
     Ok(prices.updated.clone())
 }

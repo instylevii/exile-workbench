@@ -18,21 +18,11 @@ test("settings are saved", async ({ app: { main, tab, saved } }) => {
 test.describe("with a league", () => {
   test.use({ settings: { league: "Test League" } });
 
-  test("the age of the prices shows, and they can be refreshed", async ({ app: { main, tab }, sites }) => {
-    const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString().slice(0, 16).replace("T", " ");
+  test("the age of the prices shows", async ({ app: { main, tab } }) => {
     const time = main.locator("#price-time");
-    const refresh = main.getByRole("button", { name: "Refresh" });
     await tab("settings");
-    await expect(time).toContainText(/^Updated \d+ (hours|days) ago$/);
-    sites.answers.updated = ago(130);
-    await refresh.click();
-    await expect(time).toHaveText("Updated 2 hours ago (latest available)");
-    sites.answers.noPrices = true;
-    await refresh.click();
-    await expect(time).toHaveText("There are no poe.ninja prices for this league.");
-    await expect(refresh).toBeEnabled();
+    await expect(time).toHaveText(/^Updated Dec \d+, \d+:\d\d [AP]M \(\d+ (hours|days) ago\)$/);
     await main.getByLabel("Price Check", { exact: true }).uncheck();
-    await expect(refresh).toBeDisabled();
     await expect(time).toBeHidden();
   });
 });

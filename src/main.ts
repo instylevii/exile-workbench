@@ -118,13 +118,42 @@ async function loadLeagues() {
   showLeague();
 }
 
-/** Without a league there are no prices to tell the time of. */
-function updatePriceTime() {
-  const on = settings.priceCheck && !!settings.league;
-  refreshPrices.disabled = !on;
-  if (on) void attempt(showPriceTime, priceTime);
-  else say("", false, priceTime);
+const priceTime = $("#price-time");
+
+function timeAgo(time: string) {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(time)) / 60_000));
+  const format = new Intl.RelativeTimeFormat("en");
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return format.format(-minutes, "minute");
+  if (minutes < 48 * 60) return format.format(-Math.floor(minutes / 60), "hour");
+  return format.format(-Math.floor(minutes / 60 / 24), "day");
 }
+
+/** Such as "Dec 25, 5:36 PM (2 hours ago)", in the player's own time zone. */
+function timeAndAge(time: string) {
+  const shown = new Date(time).toLocaleString("en", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${shown} (${timeAgo(time)})`;
+}
+
+/** Says when the prices were collected. Without a league there are none. */
+function updatePriceTime() {
+  const { league, priceCheck } = settings;
+  const on = priceCheck && !!league;
+  $("#price-row").hidden = !on;
+  if (!on) return;
+  void attempt(async () => {
+    const time = await invoke<string>("price_time");
+    if (league === settings.league) say(`Updated ${timeAndAge(time)}`, false, priceTime); // or changed while waiting
+  }, priceTime);
+}
+setInterval(() => {
+  if (settings && !$("#settings").hidden) updatePriceTime();
+}, 60_000);
 
 /** The text of items removed since the app started, to put them back. */
 const removed = new Map<string, string>();
@@ -354,7 +383,7 @@ async function refresh() {
   for (const control of [league, listings, lowestRoll, account]) control.disabled = !settings.priceCheck;
   checkUpdates.checked = settings.checkUpdates;
   showLeague();
-  if (!$("#settings").hidden && !refreshPrices.classList.contains("busy")) updatePriceTime();
+  if (!$("#settings").hidden) updatePriceTime();
   listings.value = settings.listings;
   lowestRoll.value = settings.lowestRoll;
   account.value = settings.account;
@@ -519,59 +548,28 @@ function showUpdate(checked = false) {
   say(version + note, false, updateStatus);
 }
 
-/** Runs an action. Its progress shows inside the button, so nothing around it moves. Returns any error. */
-async function whileBusy(button: HTMLButtonElement, doing: string, action: () => Promise<void>) {
+/** Runs one step of an update. Its progress shows inside the button, so nothing around it moves. */
+async function updateStep(button: HTMLButtonElement, doing: string, step: () => Promise<void>) {
+  if (updating) return;
   const label = button.textContent;
-  button.disabled = true;
+  updating = button.disabled = true;
   button.classList.add("busy");
   button.textContent = doing;
   const shown = new Promise((resolve) => setTimeout(resolve, SHOW_PROGRESS));
   let problem = "";
   try {
-    await action();
+    await step();
   } catch (error) {
     problem = String(error);
   }
   await shown;
-  button.disabled = false;
+  updating = button.disabled = false;
   button.classList.remove("busy");
   button.style.removeProperty("--done");
   button.textContent = label;
-  return problem;
-}
-
-async function updateStep(button: HTMLButtonElement, doing: string, step: () => Promise<void>) {
-  if (updating) return;
-  updating = true;
-  const problem = await whileBusy(button, doing, step);
-  updating = false;
   showUpdate(true);
   if (problem) say(problem, true, updateStatus);
 }
-
-const refreshPrices = $<HTMLButtonElement>("#refresh-prices");
-const priceTime = $("#price-time");
-
-function timeAgo(time: string) {
-  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(time)) / 60_000));
-  const format = new Intl.RelativeTimeFormat("en");
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return format.format(-minutes, "minute");
-  if (minutes < 48 * 60) return format.format(-Math.floor(minutes / 60), "hour");
-  return format.format(-Math.floor(minutes / 60 / 24), "day");
-}
-
-/** Says how old the prices are. Refreshing gets the newest that were collected, which can be the same ones. */
-async function showPriceTime(refresh = false) {
-  const { league } = settings;
-  const time = await invoke<string>("price_time", { refresh });
-  if (league !== settings.league) return; // changed while waiting
-  say(`Updated ${timeAgo(time)}${refresh ? " (latest available)" : ""}`, false, priceTime);
-}
-refreshPrices.addEventListener("click", async () => {
-  const problem = await whileBusy(refreshPrices, "Refreshing…", () => showPriceTime(true));
-  if (problem) say(problem, true, priceTime);
-});
 
 const checkNow = () =>
   updateStep(checkButton, "Checking…", async () => {

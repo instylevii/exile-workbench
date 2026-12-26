@@ -68,7 +68,7 @@ Select a league in **Settings** → **Price Checks**. Copying an item then also 
 
 Unique items also show a poe.ninja price, which does not account for rolls.
 
-**Settings** → **Price Checks** shows how old the poe.ninja prices are. They are collected about every hour, and the app checks for newer ones every 15 minutes. **Refresh** checks now.
+**Settings** → **Price Checks** shows when the poe.ninja prices were last updated. They are collected about every hour, and the app checks for newer ones when it starts and every 15 minutes.
 
 ### Adjust a Search
 
