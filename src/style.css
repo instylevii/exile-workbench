@@ -679,8 +679,24 @@ h2 {
   border-radius: 4px;
   white-space: nowrap;
 }
-.fractured {
+.fractured,
+.filters .fractured * {
   color: var(--fractured);
+}
+/* Looks like any other tier until it is pointed to. Its edge is outside, so that the text lines up. */
+.tier button {
+  width: calc(100% + 5px);
+  margin-right: -5px;
+  padding: 0 4px;
+  border-color: transparent;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+}
+.tier button:hover,
+.tier button:focus-visible {
+  border-color: currentColor;
 }
 .fire {
   color: var(--fire);

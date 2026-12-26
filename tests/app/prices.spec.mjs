@@ -1,5 +1,5 @@
 import { copy, expect, test } from "./app.mjs";
-import { boots, currency, hybrid, normalBelt, ring, towerShield, twoLines } from "./items.mjs";
+import { boots, currency, fracturedBoots, hybrid, normalBelt, ring, towerShield, twoLines } from "./items.mjs";
 
 test.use({ settings: { league: "Test League", account: "Me#1234" } });
 
@@ -157,13 +157,40 @@ test("modifiers with two lines or a choice can be searched for", async ({ app: {
   const height = async (text) => (await overlay.locator(".prices label", { hasText: text }).boundingBox()).height;
   expect(await height("Requires no charge")).toBeGreaterThan((await height("Upgrades Radius")) * 1.5);
   await both.check();
-  await overlay.getByLabel("Upgrades Radius to Large").check();
+  await overlay.getByRole("checkbox", { name: "Upgrades Radius to Large" }).check();
   await overlay.getByRole("button", { name: "Search", exact: true }).click();
   await expect.poll(() => sites.queries.length).toBe(2);
   expect(sites.queries[1].stats[0].filters).toEqual([
     { id: "explicit.stat_3891355829|2" },
     { id: "explicit.stat_239702896" },
   ]);
+});
+
+test("a modifier's tier can be clicked to search for it as fractured", async ({ app: { overlay }, sites }) => {
+  copy(fracturedBoots);
+  const prices = overlay.locator(".prices");
+  await expect(prices.locator(".estimate")).toBeVisible();
+  const tier = (text) => prices.getByRole("button", { name: new RegExp(`^Fracture: .*${text}`) });
+  await expect(tier("Evasion Rating$").first()).toHaveAttribute("aria-pressed", "true");
+  await expect(tier("Movement Speed")).toHaveAttribute("aria-pressed", "true");
+  await expect(prices.locator(".filters .badge.fractured")).toHaveCount(2);
+  await expect(tier("maximum Mana")).toHaveAttribute("title", "Fracture");
+
+  // Marking one only changes the search. It doesn't start it.
+  await tier("maximum Mana").click();
+  await expect(tier("maximum Mana")).toHaveAttribute("aria-pressed", "true");
+  await expect(prices.getByRole("checkbox", { name: "maximum Mana" })).toBeChecked();
+  await tier("Movement Speed").click();
+  await expect(prices.locator(".filters .badge.fractured")).toHaveCount(2);
+  await overlay.waitForTimeout(700);
+  expect(sites.searches()).toBe(1);
+
+  await prices.getByRole("button", { name: "Search", exact: true }).click();
+  await expect.poll(() => sites.queries.length).toBe(2);
+  const [before, after] = sites.queries.map(({ stats }) => stats.map((group) => JSON.stringify(group.filters)));
+  expect(before.slice(1).join()).toContain("fractured.stat_2250533757");
+  expect(after[0]).toContain("explicit.stat_2250533757");
+  expect(after.slice(1).join()).toContain("fractured.stat_1050105434");
 });
 
 test("Search stands out until the results are for what is chosen", async ({ app: { overlay } }) => {

@@ -94,9 +94,11 @@ export function keyWordText(text: string, className = "") {
   return line;
 }
 
+export const fracturedBadge = () => el("span", "badge fractured", "Fractured");
+
 function modifierText({ text, fractured }: Modifier) {
   const line = keyWordText(text);
-  if (fractured) line.append(" ", el("span", "badge fractured", "Fractured"));
+  if (fractured) line.append(" ", fracturedBadge());
   return line;
 }
 

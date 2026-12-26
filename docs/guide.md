@@ -74,6 +74,7 @@ Unique items also show a poe.ninja price, which does not account for rolls.
 
 - **Item level, quality, sockets, armour, evasion, energy shield and DPS:** select the name to include or exclude it, or edit its number. Only item level and DPS start included.
 - **Modifiers:** select one to include or exclude it. Those that are part of the armour, evasion, energy shield or DPS start excluded.
+- **Tier:** select a modifier's tier to only find items where that modifier is fractured. It turns gold, and is always needed. Modifiers that are fractured on the copied item start that way. Select it again to accept any. Combined modifiers cannot be fractured.
 - **Needed:** sets how many of the included modifiers an item must have. Shown when there are two or more.
 - **Values:** select a box, enter a number and press `Enter`. An empty box accepts any value. The overlay receives keyboard input until you finish.
 - **Item type**, such as **Sapphire Ring:** select it when the type itself is valuable. On by default for normal items.

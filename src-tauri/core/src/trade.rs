@@ -6,6 +6,7 @@ use base64::{engine::general_purpose::URL_SAFE, Engine};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 const SITE: &str = "https://www.pathofexile.com/trade2/search/poe2";
@@ -82,6 +83,13 @@ fn ids_for(kind: Kind) -> Option<&'static str> {
     }
 }
 
+/// The site's own ids for modifiers that are fractured, by the ones for any other.
+static FRACTURED: LazyLock<HashMap<String, &'static str>> = LazyLock::new(|| {
+    let ids = TRADE_MODIFIERS.lines().filter_map(|l| l.split('\t').next());
+    ids.filter_map(|id| Some((format!("explicit.{}", id.strip_prefix("fractured.")?), id)))
+        .collect()
+});
+
 /// The most lines the site has in one modifier, and some to spare.
 const LONGEST: usize = 8;
 
@@ -91,7 +99,9 @@ fn joined(item: &Item) -> Vec<Modifier> {
     let mut rest = &item.mods[..];
     while let Some(first) = rest.first() {
         let alike = rest.iter().take(LONGEST);
-        let alike = alike.take_while(|m| m.kind == first.kind).count();
+        let alike = alike
+            .take_while(|m| (m.kind, m.fractured) == (first.kind, first.fractured))
+            .count();
         let known = |lines: &usize| {
             let text: Vec<_> = rest[..*lines].iter().map(|m| m.text.as_str()).collect();
             let wanted = shape(&text.join("\n"));
@@ -284,6 +294,12 @@ pub struct Filter {
     pub total: bool,
     /// What it would be without quality: the part quality improves, then the rest. Only for totals.
     pub plain: Option<(f64, f64)>,
+    /// Whether it has to be fractured, which is always needed while it is on. `None` if the site
+    /// can't search for that, such as for a total.
+    pub fractured: Option<bool>,
+    /// The site's ids for it when it is fractured.
+    #[serde(skip)]
+    fracture: Vec<&'static str>,
     /// Its id once it is the sum of several modifiers.
     #[serde(skip)]
     total_id: Option<&'static str>,
@@ -292,6 +308,17 @@ pub struct Filter {
     /// The site's ids for it. Usually one: when there are more, an item only ever has one of them.
     #[serde(skip)]
     ids: Vec<&'static str>,
+}
+
+impl Filter {
+    fn is_fractured(&self) -> bool {
+        self.on && self.fractured == Some(true)
+    }
+
+    /// Whether it is one of those that `Search::need` is about.
+    fn is_counted(&self) -> bool {
+        self.on && self.counted && !self.is_fractured()
+    }
 }
 
 /// How sellers trade, named as the player's setting saves it.
@@ -339,8 +366,8 @@ pub struct Search {
 /// What the player changed in a search. Has every filter, in the same order.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Choice {
-    /// Whether it is on, its minimum and its maximum.
-    pub filters: Vec<(bool, Option<f64>, Option<f64>)>,
+    /// Whether it is on, its minimum and maximum, and whether it has to be fractured.
+    pub filters: Vec<(bool, Option<f64>, Option<f64>, bool)>,
     pub need: usize,
     pub listings: Listings,
 }
@@ -359,6 +386,8 @@ fn filter(text: &str, value: Option<f64>, ids: Vec<&'static str>) -> Filter {
         option: false,
         total: false,
         plain: None,
+        fractured: None,
+        fracture: vec![],
         total_id: None,
         place: Place::Stat,
         ids,
@@ -410,7 +439,10 @@ fn pseudo(site: &str) -> Option<&'static str> {
 fn modifiers(item: &Item) -> Vec<Filter> {
     let mut found: Vec<Filter> = vec![];
     let mut add = |new: Filter, site: &str| {
-        let Some(same) = found.iter_mut().find(|f| f.ids == new.ids) else {
+        // A fractured one stays on its own, to search for it as fractured.
+        let apart = |f: &Filter| f.fractured == Some(true);
+        let alike = |f: &&mut Filter| f.ids == new.ids && !apart(f) && !apart(&new);
+        let Some(same) = found.iter_mut().find(alike) else {
             found.push(new);
             return;
         };
@@ -439,7 +471,7 @@ fn modifiers(item: &Item) -> Vec<Filter> {
         let Some(from) = ids_for(m.kind) else {
             continue;
         };
-        if item.rarity != Rarity::Unique {
+        if item.rarity != Rarity::Unique && !m.fractured {
             if let Some(total) = elemental_resistance(&m.text) {
                 let site = "+#% Elemental Resistance";
                 let text = site.replace('#', &total.to_string());
@@ -461,17 +493,25 @@ fn modifiers(item: &Item) -> Vec<Filter> {
             .filter_map(|s| Some((s, rolled(&m.text, s.text)?)))
             .collect();
         if let Some((stat, value)) = same.first() {
-            let ids = same.iter().map(|(s, _)| s.id).collect();
+            let ids: Vec<_> = same.iter().map(|(s, _)| s.id).collect();
+            let fracture: Vec<_> = ids
+                .iter()
+                .filter_map(|id| FRACTURED.get(*id).copied())
+                .collect();
+            let fractured = (!fracture.is_empty()).then_some(m.fractured);
             // The numbers on different lines have nothing to do with each other.
             let one = !m.text.contains('\n') || stat.text.matches('#').count() == 1;
             let new = Filter {
                 tier: tier_of(m, |text| rolled(text, stat.text).flatten()).filter(|_| one),
                 levels: levels([m]),
                 kind: m.kind,
-                on: m.kind != Kind::Implicit
-                    && !in_total(item, m)
-                    && WANTED.is_match(&m.text)
-                    && !UNWANTED.is_match(&m.text),
+                on: fractured == Some(true)
+                    || (m.kind != Kind::Implicit
+                        && !in_total(item, m)
+                        && WANTED.is_match(&m.text)
+                        && !UNWANTED.is_match(&m.text)),
+                fractured,
+                fracture,
                 ..filter(&m.text, value.filter(|_| one), ids)
             };
             add(new, stat.text);
@@ -635,7 +675,7 @@ impl Search {
                 totals.iter_mut().for_each(|f| f.on = true);
             }
         }
-        let on = filters.iter().filter(|f| f.on).count();
+        let on = filters.iter().filter(|f| f.is_counted()).count();
         if unique || count == 0 {
             totals.clear();
         }
@@ -681,11 +721,12 @@ impl Search {
     }
 
     pub fn choose(&mut self, choice: &Choice) {
-        for (filter, (on, min, max)) in self.filters.iter_mut().zip(&choice.filters) {
+        for (filter, (on, min, max, fractured)) in self.filters.iter_mut().zip(&choice.filters) {
             filter.on = *on;
             // Only a number can have a different one.
             filter.min = filter.value.and(*min);
             filter.max = filter.value.and(*max);
+            filter.fractured = filter.fractured.and(Some(*fractured));
         }
         self.need = choice.need;
         self.listings = choice.listings;
@@ -706,11 +747,16 @@ impl Search {
             query["name"] = json!(name);
         }
 
+        let fractured = self.filters.iter().any(Filter::is_fractured);
         for id in &self.without {
+            if fractured && *id == "fractured_item" {
+                continue;
+            }
             query["filters"]["misc_filters"]["filters"][*id] = json!({ "option": "false" });
         }
 
         let mut stats = vec![];
+        let mut groups = vec![];
         let mut same_base = self.category.is_none();
         for filter in self.filters.iter().filter(|f| f.on) {
             let mut range = json!({});
@@ -720,6 +766,12 @@ impl Search {
                 }
             }
             let any = range == json!({});
+            if filter.is_fractured() {
+                let ids = filter.fracture.iter();
+                let these: Vec<_> = ids.map(|id| json!({ "id": id, "value": range })).collect();
+                groups.push(json!({ "type": "count", "value": { "min": 1 }, "filters": these }));
+                continue;
+            }
             for id in &filter.ids {
                 let group = match filter.place {
                     Place::Stat if any => {
@@ -754,13 +806,16 @@ impl Search {
         if let Some(base) = self.base.as_ref().filter(|_| same_base) {
             query["type"] = json!(base);
         }
-        let most = self.filters.iter().filter(|f| f.on && f.counted).count();
-        query["stats"] = if stats.is_empty() {
-            json!([{ "type": "and", "filters": [] }])
-        } else {
+        let most = self.filters.iter().filter(|f| f.is_counted()).count();
+        if !stats.is_empty() {
             let need = self.need.clamp(1, most);
-            json!([{ "type": "count", "value": { "min": need }, "filters": stats }])
-        };
+            let these = json!({ "type": "count", "value": { "min": need }, "filters": stats });
+            groups.insert(0, these);
+        }
+        if groups.is_empty() {
+            groups.push(json!({ "type": "and", "filters": [] }));
+        }
+        query["stats"] = json!(groups);
         query
     }
 
@@ -1155,13 +1210,13 @@ mod tests {
         assert_eq!(on[2], "+55% Elemental Resistance");
         let choice = Choice {
             filters: vec![
-                (true, Some(60.0), Some(99.0)),
-                (false, None, None),
-                (true, Some(30.0), None),
-                (false, None, None),
-                (false, None, None),
-                (true, None, None),
-                (true, None, None),
+                (true, Some(60.0), Some(99.0), false),
+                (false, None, None, false),
+                (true, Some(30.0), None, false),
+                (false, None, None, false),
+                (false, None, None, false),
+                (true, None, None, false),
+                (true, None, None, false),
             ],
             need: 4, // more than are on
             listings: Listings::Both,
@@ -1248,6 +1303,95 @@ mod tests {
         for mark in ["corrupted", "mirrored", "sanctified", "fractured_item"] {
             assert_eq!(others[mark]["option"], "false", "{mark}");
         }
+    }
+
+    /// Two fractured modifiers, one of them part of the evasion.
+    const FRACTURED_BOOTS: &str = "Item Class: Boots\nRarity: Rare\nTest Trail\nCinched Boots\n--------\nQuality: +20% (augmented)\nEvasion Rating: 438 (augmented)\n--------\nRequires: Level 65, 86 Dex\n--------\nSockets: S S \n--------\nItem Level: 83\n--------\n{ Fractured Prefix Modifier \"Phased\" (Tier: 2) — Evasion }\n+143(117-146) to Evasion Rating\n{ Fractured Prefix Modifier \"Cheetah's\" (Tier: 2) — Speed }\n30% increased Movement Speed\n{ Prefix Modifier \"Cobalt\" (Tier: 8) — Mana }\n+21(15-24) to maximum Mana\n{ Suffix Modifier \"of the Volcano\" (Tier: 3) — Elemental, Fire, Resistance }\n+32(31-35)% to Fire Resistance\n{ Suffix Modifier \"of Diversion\" (Tier: 2) — Evasion }\nGain Deflection Rating equal to 20(18-20)% of Evasion Rating\n{ Suffix Modifier \"of Granite Skin\" (Tier: 6) }\n+114(98-124) to Stun Threshold\n--------\nFractured Item";
+
+    #[test]
+    fn fractured_modifiers_are_searched_as_fractured() {
+        let item = parse_item(FRACTURED_BOOTS).unwrap();
+        assert_eq!(item.mods.len(), 6, "\"Fractured Item\" is not one");
+        let mut search = Search::new(&item).unwrap();
+        search.accept("tier");
+        let of = |search: &Search, end: &str| {
+            let place = search.filters.iter().position(|f| f.text.ends_with(end));
+            place.unwrap()
+        };
+        let speed = of(&search, "Movement Speed");
+        for place in [speed, of(&search, "to Evasion Rating")] {
+            let filter = &search.filters[place];
+            assert_eq!((filter.on, filter.fractured), (true, Some(true)));
+        }
+        let mana = of(&search, "maximum Mana");
+        assert_eq!(search.filters[mana].fractured, Some(false));
+        let resistance = of(&search, "Elemental Resistance");
+        assert_eq!(search.filters[resistance].fractured, None, "a total");
+        let groups = |search: &Search| search.query()["stats"].as_array().unwrap().clone();
+        let has = |groups: &[Value], id: &str| groups.iter().any(|g| g.to_string().contains(id));
+        let before = groups(&search);
+        assert_eq!(before.len(), 3, "the others, then one for each");
+        assert!(has(
+            &before,
+            r#"{"id":"fractured.stat_2250533757","value":{"min":30.0}}"#
+        ));
+        assert!(!has(&before, "explicit.stat_2250533757"));
+        assert!(!has(&before[1..], "explicit."));
+
+        // Any other can be marked, and these can be searched like any other.
+        search.filters[speed].fractured = Some(false);
+        search.filters[mana].fractured = Some(true);
+        search.filters[mana].on = true;
+        let after = groups(&search);
+        assert!(has(&after[..1], "explicit.stat_2250533757"));
+        assert!(has(&after[1..], "fractured.stat_1050105434"));
+
+        // With nothing else on.
+        search
+            .filters
+            .iter_mut()
+            .for_each(|f| f.on = f.text.ends_with("maximum Mana"));
+        assert_eq!(groups(&search).len(), 1);
+    }
+
+    #[test]
+    fn a_fractured_resistance_stays_out_of_the_total() {
+        let text = FRACTURED_BOOTS.replace("{ Suffix Modifier \"of the Volcano\"", "{ Suffix Modifier \"of Ice\" (Tier: 7) }\n+13(11-15)% to Cold Resistance\n{ Fractured Suffix Modifier \"of the Volcano\"");
+        let search = Search::of(&text).unwrap();
+        let fractured = |text: &str| {
+            search
+                .filters
+                .iter()
+                .find(|f| f.text == text)
+                .map(|f| f.fractured)
+        };
+        assert_eq!(fractured("+32% to Fire Resistance"), Some(Some(true)));
+        assert_eq!(fractured("+13% Elemental Resistance"), Some(None));
+    }
+
+    #[test]
+    fn marking_one_finds_fractured_items() {
+        let mut search = Search::of(RING).unwrap();
+        let without = |search: &Search| {
+            let query = search.query();
+            query["filters"]["misc_filters"]["filters"]["fractured_item"].clone()
+        };
+        assert_eq!(without(&search)["option"], "false");
+        let place = search
+            .filters
+            .iter()
+            .position(|f| f.fractured.is_some())
+            .unwrap();
+        let filters = search.filters.iter().enumerate();
+        let filters = filters.map(|(i, f)| (f.on || i == place, f.min, f.max, i == place));
+        let choice = Choice {
+            filters: filters.collect(),
+            need: search.need,
+            listings: search.listings,
+        };
+        search.choose(&choice);
+        assert_eq!(without(&search), Value::Null);
+        assert!(search.query()["stats"].to_string().contains("fractured."));
     }
 
     #[test]

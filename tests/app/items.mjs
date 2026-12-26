@@ -21,6 +21,36 @@ Item Level: 82
 --------
 Corrupted`;
 
+/** Two fractured modifiers, one of them part of the evasion. */
+export const fracturedBoots = `Item Class: Boots
+Rarity: Rare
+Test Trail
+Cinched Boots
+--------
+Quality: +20% (augmented)
+Evasion Rating: 438 (augmented)
+--------
+Requires: Level 65, 86 Dex
+--------
+Sockets: S S 
+--------
+Item Level: 83
+--------
+{ Fractured Prefix Modifier "Phased" (Tier: 2) — Evasion }
++143(117-146) to Evasion Rating
+{ Fractured Prefix Modifier "Cheetah's" (Tier: 2) — Speed }
+30% increased Movement Speed
+{ Prefix Modifier "Cobalt" (Tier: 8) — Mana }
++21(15-24) to maximum Mana
+{ Suffix Modifier "of the Volcano" (Tier: 3) — Elemental, Fire, Resistance }
++32(31-35)% to Fire Resistance
+{ Suffix Modifier "of Diversion" (Tier: 2) — Evasion }
+Gain Deflection Rating equal to 20(18-20)% of Evasion Rating
+{ Suffix Modifier "of Granite Skin" (Tier: 6) }
++114(98-124) to Stun Threshold
+--------
+Fractured Item`;
+
 export const ring = `Item Class: Rings
 Rarity: Rare
 Test Loop

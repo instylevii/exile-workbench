@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Price checks search for fractured modifiers as fractured. Select a modifier's tier to mark or unmark it.
+- Fixed: "Fractured Item" was listed as a modifier.
+
 ## 0.5.1
 
 - **Settings** shows when the poe.ninja prices were last updated.

@@ -338,8 +338,9 @@ pub fn parse_item(text: &str) -> Option<Item> {
                 header.part = Some(HEADER_PART + item.mods.len());
                 continue;
             }
-            if line.starts_with("Note:") || line.starts_with("Unidentified") || MARKS.contains(line)
-            {
+            // Which modifiers are fractured is said on each one.
+            let skipped = ["Note:", "Unidentified", "Fractured Item"];
+            if skipped.iter().any(|start| line.starts_with(start)) || MARKS.contains(line) {
                 continue;
             }
             let line = line.trim_end_matches(" — Unscalable Value");

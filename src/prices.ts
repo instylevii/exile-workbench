@@ -2,7 +2,17 @@
 // Shown in the overlay and History.
 
 import { invoke } from "@tauri-apps/api/core";
-import { el, itemCard, keyWordText, kindCell, type Modifier, type ShownItem, sectionHeading, titleCase } from "./item";
+import {
+  el,
+  fracturedBadge,
+  itemCard,
+  keyWordText,
+  kindCell,
+  type Modifier,
+  type ShownItem,
+  sectionHeading,
+  titleCase,
+} from "./item";
 import type { Report } from "./report";
 
 // Mirrors the Rust types in src-tauri/core/src/trade.rs, listing.rs and src-tauri/src/prices.rs.
@@ -27,6 +37,8 @@ interface Filter {
   total: boolean;
   /** What it would be without quality: the part quality improves, then the rest. Only for totals. */
   plain: [number, number] | null;
+  /** Whether it has to be fractured, which is always needed. Null if the site can't search for that. */
+  fractured: boolean | null;
 }
 /** How sellers trade. */
 export type Listings = "instant" | "inPerson" | "both";
@@ -342,7 +354,7 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
   const quality = filters.find((filter) => filter.option && filter.text === "Quality");
   /** The quality the armour and so on in the boxes are for. */
   let shownQuality = quality?.value ?? 0;
-  const counted = () => filters.filter((filter) => filter.on && filter.counted).length;
+  const counted = () => filters.filter((filter) => filter.on && filter.counted && !filter.fractured).length;
 
   const panel = el("section", "prices");
   const answer = el("div", "answer");
@@ -449,10 +461,11 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     return [min, filter.on ? limit(filter, "max") : el("div")];
   };
 
-  function switchTo(filter: Filter, on: boolean) {
+  function switchTo(filter: Filter, on: boolean, fractured = filter.fractured) {
     // Whatever is switched on for a unique matters. For others, needing all of them stays that way.
     const all = unique || search.need >= counted();
     filter.on = on;
+    filter.fractured = fractured;
     if (filter.counted) search.need = all ? counted() : Math.max(1, Math.min(search.need, counted()));
     if (filter === quality) changeQuality();
     drawFilters();
@@ -466,8 +479,33 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     box.checked = filter.on;
     box.addEventListener("change", () => switchTo(filter, box.checked));
     const label = el("label", filter.on ? "" : "off");
-    label.append(box, keyWordText(filter.text));
-    return [label, ...limits(filter), tierCell(filter)];
+    const text = keyWordText(filter.text);
+    if (filter.fractured) {
+      if (filter.on) text.className = "fractured";
+      text.append(" ", fracturedBadge());
+    }
+    label.append(box, text);
+    return [label, ...limits(filter), filter.fractured === null ? tierCell(filter) : fractureButton(filter)];
+  }
+
+  /** The tier, which can be clicked to only find items with the modifier fractured. */
+  function fractureButton(filter: Filter) {
+    const cell = tierCell(filter);
+    const button = el("button", "", cell.textContent || "–") as HTMLButtonElement;
+    button.type = "button";
+    button.title = "Fracture";
+    button.setAttribute("aria-label", `Fracture: ${filter.text}`);
+    button.ariaPressed = String(filter.fractured);
+    button.addEventListener("click", () => {
+      switchTo(filter, true, !filter.fractured);
+      // Drawing them again replaced the button.
+      const place = filters.filter((other) => other.fractured !== null).indexOf(filter);
+      list.querySelectorAll<HTMLElement>(".tier button")[place]?.focus({ preventScroll: true });
+    });
+    cell.replaceChildren(button);
+    cell.removeAttribute("title");
+    if (filter.fractured) cell.className = "tier fractured";
+    return cell;
   }
 
   /** A button for a number about the item itself, with its minimum inside. */
@@ -562,7 +600,7 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
   const request = () => ({
     text: report.text,
     choice: {
-      filters: filters.map(({ on, min, max }) => [on, min, max]),
+      filters: filters.map(({ on, min, max, fractured }) => [on, min, max, fractured === true]),
       need: search.need,
       listings: search.listings,
     },
