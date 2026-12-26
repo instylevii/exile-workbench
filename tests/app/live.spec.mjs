@@ -13,6 +13,7 @@ test("a real price check works", async ({ app: { main, overlay, tab } }) => {
   await league.selectOption({ index: 1 });
   await main.waitForTimeout(500);
   copy(ring);
+  await overlay.getByRole("button", { name: "Search", exact: true }).click();
   await expect(overlay.locator(".prices .listing").first()).toBeVisible({ timeout: 20_000 });
   await expect(overlay.locator(".prices .estimate")).toBeVisible();
 });

@@ -1,5 +1,5 @@
-//! Looks up prices on the trade site. Only for an item the player just copied, or a search
-//! they clicked, and never faster than the site allows.
+//! Looks up prices on the trade site. Only for a search the player clicked, and never faster
+//! than the site allows.
 
 use crate::import::{address, web_client};
 use crate::ninja::{self, Rates};
@@ -9,18 +9,26 @@ use reqwest::{RequestBuilder, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tauri::ipc::Channel;
 use tauri::State;
 use workbench_core::{encode, estimate, listed_item, Choice, Listed, Search};
 
 const API: &str = "www.pathofexile.com/api/trade2";
-/// The most the site gives details of at once.
+/// The most the site gives details of at once. Asking once for each search keeps to its limits.
 const LISTINGS: usize = 10;
-/// More than are shown, for a better estimate.
-const COMPARED: usize = 20;
-/// Copying the same item again soon shows the same prices.
-const KEEP: Duration = Duration::from_secs(5 * 60);
+/// The same search again soon shows the same prices.
+const KEEP: Duration = Duration::from_secs(15 * 60);
+/// A longer wait is reported instead.
+const LONGEST_WAIT: Duration = Duration::from_secs(10);
+/// The least time between two requests. The site can block a few sent at once for 10 minutes,
+/// without saying so in its limits.
+const GAP: Duration = Duration::from_secs(1);
+/// The longest the site blocks anyone, so a wrong clock can't block for longer.
+const LONGEST_BLOCK: Duration = Duration::from_secs(60 * 60);
 const MAX_KEPT: usize = 30;
 /// The site may count a request a little later than we do.
 const MARGIN: Duration = Duration::from_secs(1);
@@ -156,6 +164,8 @@ static SEARCHES: Shared<Limiter> =
     LazyLock::new(|| Mutex::new(Limiter::new(&[(5, 10), (15, 60), (30, 300), (600, 21600)])));
 static FETCHES: Shared<Limiter> =
     LazyLock::new(|| Mutex::new(Limiter::new(&[(12, 4), (16, 12), (50, 300), (1000, 21600)])));
+/// When the latest request goes out.
+static LATEST: Shared<Option<Instant>> = LazyLock::new(Mutex::default);
 /// Recent answers by their league and search, oldest first.
 static KEPT: Shared<VecDeque<(String, Instant, Prices)>> = LazyLock::new(Mutex::default);
 static LEAGUES: Shared<Vec<String>> = LazyLock::new(Mutex::default);
@@ -261,8 +271,46 @@ fn too_many(wait: Duration) -> String {
     format!("Search limit reached. Try again in {time}.")
 }
 
+async fn sleep(time: Duration) {
+    if !time.is_zero() {
+        let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(time)).await;
+    }
+}
+
+/// Takes the next time a request can go out, and gives how long that is from now.
+fn next_turn(latest: &mut Option<Instant>, now: Instant) -> Duration {
+    let turn = latest.map_or(now, |latest| now.max(latest + GAP));
+    *latest = Some(turn);
+    turn - now
+}
+
+/// Has when the site stops blocking the app, so that restarting doesn't forget it.
+fn block_file(state: &App) -> PathBuf {
+    state.settings_file.with_file_name("trade-block.txt")
+}
+
+fn save_block(file: &Path, wait: Duration, now: SystemTime) {
+    let until = (now + wait).duration_since(UNIX_EPOCH).unwrap_or_default();
+    // Without it, the site says so again.
+    let _ = fs::write(file, until.as_secs().to_string());
+}
+
+fn saved_block(file: &Path, now: SystemTime) -> Duration {
+    let until = fs::read_to_string(file).ok();
+    let until = until.and_then(|text| text.trim().parse().ok());
+    let until = Duration::from_secs(until.unwrap_or_default());
+    let now = now.duration_since(UNIX_EPOCH).unwrap_or_default();
+    until.saturating_sub(now).min(LONGEST_BLOCK)
+}
+
 /// Sends a request, or says how long to wait if it would be one too many.
-async fn ask(request: RequestBuilder, limiter: &Mutex<Limiter>) -> Result<String, String> {
+async fn ask(
+    request: RequestBuilder,
+    limiter: &Mutex<Limiter>,
+    block: &Path,
+) -> Result<String, String> {
+    let turn = next_turn(&mut LATEST.lock().unwrap(), Instant::now());
+    sleep(turn).await;
     {
         let (mut limiter, now) = (limiter.lock().unwrap(), Instant::now());
         let wait = limiter.wait(now);
@@ -283,6 +331,7 @@ async fn ask(request: RequestBuilder, limiter: &Mutex<Limiter>) -> Result<String
         limiter.wait(now)
     };
     if status == StatusCode::TOO_MANY_REQUESTS {
+        save_block(block, wait, SystemTime::now());
         return Err(too_many(wait));
     }
     let text = response.text().await.map_err(problem)?;
@@ -442,14 +491,36 @@ fn chosen(state: &App, text: &str, choice: Option<Choice>) -> Result<(Search, St
     Ok((search, league))
 }
 
+/// Waits until a search and its listings are allowed, unless that takes long.
+async fn wait_for_turn(waiting: &Channel<()>, block: &Path) -> Result<(), String> {
+    loop {
+        let now = Instant::now();
+        let search = SEARCHES.lock().unwrap().wait(now);
+        // A search is no use without its prices.
+        let wait = search.max(FETCHES.lock().unwrap().wait(now));
+        let wait = wait.max(saved_block(block, SystemTime::now()));
+        if wait.is_zero() {
+            return Ok(());
+        }
+        if wait > LONGEST_WAIT {
+            return Err(too_many(wait));
+        }
+        let _ = waiting.send(());
+        sleep(wait).await;
+    }
+}
+
+/// `waiting` is told when the search has to wait for its turn.
 #[tauri::command]
 pub async fn check_price(
     state: State<'_, App>,
     text: String,
     choice: Option<Choice>,
+    waiting: Channel<()>,
 ) -> Result<Prices, String> {
     let (search, league) = chosen(&state, &text, choice)?;
     let account = state.settings().account;
+    let block = block_file(&state);
     let query = search.query();
     let key = format!("{league} {query}");
     let client = web_client().map_err(problem)?;
@@ -465,32 +536,20 @@ pub async fn check_price(
         prices.estimate = judge(&mut prices.listings, &account, &rates);
         return Ok(prices);
     }
-    // A search is no use without its prices.
-    let wait = FETCHES.lock().unwrap().wait(Instant::now());
-    if !wait.is_zero() {
-        return Err(too_many(wait));
-    }
+    wait_for_turn(&waiting, &block).await?;
 
     let body = json!({ "query": query, "sort": { "price": "asc" } }).to_string();
     let request = client
         .post(address(&format!("{API}/search/poe2/{}", encode(&league))))
         .header("Content-Type", "application/json")
         .body(body);
-    let found: Found = read(&ask(request, &SEARCHES).await?)?;
+    let found: Found = read(&ask(request, &SEARCHES, &block).await?)?;
     let mut listings = vec![];
     if !found.result.is_empty() {
-        let mut details = vec![];
-        for ids in found.result[..found.result.len().min(COMPARED)].chunks(LISTINGS) {
-            let (ids, search) = (ids.join(","), &found.id);
-            let fetch = format!("{API}/fetch/{ids}?query={search}&realm=poe2");
-            match ask(client.get(address(&fetch)), &FETCHES).await {
-                Ok(text) => details.extend(read::<Details>(&text)?.result.into_iter().flatten()),
-                // The first ones are enough to show.
-                Err(_) if !details.is_empty() => break,
-                Err(e) => return Err(e),
-            }
-        }
-        listings = group(details);
+        let ids = found.result[..found.result.len().min(LISTINGS)].join(",");
+        let fetch = format!("{API}/fetch/{ids}?query={}&realm=poe2", found.id);
+        let details: Details = read(&ask(client.get(address(&fetch)), &FETCHES, &block).await?)?;
+        listings = group(details.result.into_iter().flatten().collect());
     }
     let rates = if listings.is_empty() {
         Rates::new()
@@ -584,6 +643,31 @@ mod tests {
         assert_eq!(limiter.wait(now), 61 * SECOND);
         limiter.learn("5:10:60", "6:10:45", now);
         assert_eq!(limiter.wait(now), 46 * SECOND);
+    }
+
+    #[test]
+    fn requests_are_spaced_out() {
+        let (mut latest, now) = (None, Instant::now());
+        assert_eq!(next_turn(&mut latest, now), Duration::ZERO);
+        assert_eq!(next_turn(&mut latest, now), SECOND);
+        assert_eq!(next_turn(&mut latest, now), 2 * SECOND);
+        assert_eq!(next_turn(&mut latest, now + 5 * SECOND), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_block_is_remembered() {
+        let name = format!("exile-workbench-block-{}.txt", std::process::id());
+        let file = std::env::temp_dir().join(name);
+        let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        assert_eq!(saved_block(&file, now), Duration::ZERO);
+        save_block(&file, 516 * SECOND, now);
+        assert_eq!(saved_block(&file, now + 16 * SECOND), 500 * SECOND);
+        assert_eq!(saved_block(&file, now + 600 * SECOND), Duration::ZERO);
+        save_block(&file, 100 * LONGEST_BLOCK, now);
+        assert_eq!(saved_block(&file, now), LONGEST_BLOCK);
+        fs::write(&file, "odd").unwrap();
+        assert_eq!(saved_block(&file, now), Duration::ZERO);
+        fs::remove_file(&file).unwrap();
     }
 
     #[test]

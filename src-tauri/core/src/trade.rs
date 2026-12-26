@@ -751,7 +751,11 @@ impl Search {
         }
         let mut query = json!({
             "status": { "option": self.listings.status() },
-            "filters": { "type_filters": { "filters": kind } },
+            "filters": {
+                "type_filters": { "filters": kind },
+                // One listing for each seller, so that ten are enough for an estimate.
+                "trade_filters": { "filters": { "collapse": { "option": "true" } } },
+            },
         });
         if let Some(name) = &self.name {
             query["name"] = json!(name);
@@ -1041,6 +1045,7 @@ mod tests {
         for listings in [Listings::Instant, Listings::InPerson, Listings::Both] {
             has("status", listings.status());
         }
+        has("collapse", "true");
         for id in ["ilvl", "quality", "ar", "ev", "es", "dps", "rune_sockets"] {
             has(id, "");
         }

@@ -611,6 +611,9 @@ h2 {
   gap: 6px;
   margin-top: 8px;
 }
+.actions .end {
+  margin-left: auto;
+}
 
 .good {
   color: var(--good);

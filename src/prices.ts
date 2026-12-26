@@ -1,7 +1,7 @@
 // Searches the trade site for items like one you copied, and gets going prices from poe.ninja.
 // Shown in the overlay and History.
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import {
   el,
   fracturedBadge,
@@ -94,8 +94,6 @@ export interface Place {
 }
 type Details = (cards: HTMLElement[]) => (card: HTMLElement | null, row: HTMLElement) => void;
 
-/** Copying several items quickly only searches for the last one. */
-const SETTLE = 300;
 /** The trade site stops counting here. */
 const MOST_COUNTED = 10_000;
 const SHOWN = 10;
@@ -281,12 +279,12 @@ function stepper(name: string, show: () => string, change: (direction: number) =
  * The going price on poe.ninja. Fills in when it arrives.
  * `showIn` shows it in the currency the listings use, so the two are easy to compare.
  */
-function goingPrice(report: Report, market: Market, place: Place, league?: string) {
-  const section = el("div", league ? "answer" : "");
-  // By itself it is the answer, and says where it is from below.
-  const heading = league ? [] : [sectionHeading("poe.ninja Price")];
-  const source = league ? [el("div", "muted", `poe.ninja, ${league}`)] : [];
-  section.append(...heading, el("div", "", "Loading…"), ...source);
+function goingPrice(report: Report, market: Market, league: string, place: Place) {
+  const section = el("div", "answer");
+  const heading = sectionHeading("poe.ninja Price");
+  // The trade site's part says it too.
+  const where = report.search ? [] : [el("div", "muted", league)];
+  section.append(heading, el("div", "", "Loading…"), ...where);
   let latest = 0;
   const answer = async (currency?: string) => {
     try {
@@ -295,7 +293,7 @@ function goingPrice(report: Report, market: Market, place: Place, league?: strin
       const { price, stack, change, listed } = going;
       const row = el("div");
       const [main, ...others] = price.map(amountText);
-      row.append(el("strong", league ? "estimate" : "", main));
+      row.append(el("strong", "estimate", main));
       if (stack) row.append(el("span", "muted", " each"));
       const notes = [];
       if (change !== null && Math.abs(change) >= 1) {
@@ -320,7 +318,7 @@ function goingPrice(report: Report, market: Market, place: Place, league?: strin
     const mine = ++latest;
     const rows = await answer(currency);
     if (mine !== latest) return; // asked again since
-    section.replaceChildren(...heading, ...rows, ...source);
+    section.replaceChildren(heading, ...rows, ...where);
     place.resized();
   };
   void showIn();
@@ -330,22 +328,22 @@ function goingPrice(report: Report, market: Market, place: Place, league?: strin
 /** Whether there is any way to price it. */
 export const hasPrice = ({ search, market }: Report) => !!(search || market);
 
-/** What it is worth: from the trade site, poe.ninja or both. */
+/** What it is worth: from poe.ninja, the trade site or both. */
 export function pricePanel(report: Report, league: string, place: Place = inWindow) {
   if (!report.search) {
     const panel = el("section", "prices");
-    if (report.market) panel.append(goingPrice(report, report.market, place, league).section);
+    if (report.market) panel.append(goingPrice(report, report.market, league, place).section);
     return panel;
   }
-  const going = report.market && goingPrice(report, report.market, place);
+  const going = report.market && goingPrice(report, report.market, league, place);
   const panel = searchPanel(report, league, place, ({ estimate }) => {
     if (estimate) void going?.showIn(estimate.prices[0][0].currency);
   });
-  if (going) panel.querySelector(".answer")!.after(going.section);
+  if (going) panel.prepend(going.section);
   return panel;
 }
 
-/** What to search for, and what it found. Searches straight away, then when asked to. */
+/** What to search for, and what it found. Only searches when asked to, because the trade site limits how often. */
 function searchPanel(report: Report, league: string, place: Place, found: (prices: Prices) => void) {
   const search = structuredClone(report.search!);
   const { filters } = search;
@@ -361,10 +359,10 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
   answer.setAttribute("role", "status");
   const list = el("div", "table filters");
   const results = el("div");
-  const searchButton = el("button", "", "Search") as HTMLButtonElement;
+  const searchButton = el("button", "end", "Search") as HTMLButtonElement;
   const browserButton = el("button", "", "Open in Browser");
   const actions = el("div", "actions");
-  actions.append(searchButton, browserButton);
+  actions.append(browserButton, searchButton);
 
   /** A box to type a minimum or maximum in. Empty accepts any. */
   function limit(filter: Filter, end: "min" | "max") {
@@ -612,23 +610,22 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
     searchButton.classList.toggle("primary", JSON.stringify(request()) !== searched);
   }
   function show(...nodes: HTMLElement[]) {
-    answer.replaceChildren(...nodes);
+    answer.replaceChildren(sectionHeading("Trade Site Price"), ...nodes);
     results.replaceChildren();
     place.resized();
   }
   const say = (text: string, kind = "") => show(el("div", kind, text), el("div", "muted", league));
-  async function run(delay = 0) {
+  async function run() {
     if (searchButton.disabled) return;
     searchButton.disabled = true;
     place.details([]);
     say("Searching…");
-    await new Promise((resolve) => setTimeout(resolve, delay));
-    if (!panel.isConnected) return; // another item has replaced it
     try {
       const choice = request();
       searched = JSON.stringify(choice);
       showChanged();
-      const prices = await invoke<Prices>("check_price", choice);
+      const waiting = new Channel(() => say("Waiting for the trade site…"));
+      const prices = await invoke<Prices>("check_price", { ...choice, waiting });
       show(...estimateRows(prices, league));
       results.replaceChildren(...listingRows(prices, place));
       place.resized();
@@ -645,6 +642,7 @@ function searchPanel(report: Report, league: string, place: Place, found: (price
 
   drawFilters();
   panel.append(answer, list, actions, results);
-  void run(SETTLE);
+  say(report.market ? "Select Search for current listings." : "Select Search to check the price.");
+  showChanged();
   return panel;
 }

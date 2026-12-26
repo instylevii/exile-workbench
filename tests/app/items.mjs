@@ -156,3 +156,10 @@ Grants Skill: Raise Shield
 +176(160-179) to maximum Life
 { Suffix Modifier "of the Protector" (Tier: 2) — Physical }
 7% additional Physical Damage Reduction`;
+
+export const unique = `Item Class: Bows
+Rarity: Unique
+Test Bow
+Warden Bow
+--------
+Item Level: 80`;

@@ -57,7 +57,7 @@ The overlay gives the reason for **Risky** below the verdict, then lists what is
 
 ## Price Checks
 
-Select a league in **Settings** → **Price Checks**. Copying an item then also searches the [trade site](https://www.pathofexile.com/trade2) for similar items.
+Select a league in **Settings** → **Price Checks**. Copying an item then also shows a price check. Select **Search** to find similar items on the [trade site](https://www.pathofexile.com/trade2). Copying an item never searches by itself, because the trade site limits how often searches can be made.
 
 | Item                                         | Search                                                                                       |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -66,7 +66,9 @@ Select a league in **Settings** → **Price Checks**. Copying an item then also 
 | Normal                                       | Item type, rarity, item level, sockets and implicit modifiers                                |
 | Currency, runes, essences, omens and similar | No search. Shows the current price from [poe.ninja](https://poe.ninja/poe2/economy)          |
 
-Unique items also show a poe.ninja price, which does not account for rolls.
+Unique items also show a poe.ninja price without a search. It does not account for rolls.
+
+Each price is labeled with its source: **poe.ninja Price** is updated about every hour, and **Trade Site Price** is from current listings.
 
 **Settings** → **Price Checks** shows when the poe.ninja prices were last updated. They are collected about every hour, and the app checks for newer ones when it starts and every 15 minutes.
 
@@ -90,9 +92,9 @@ The trade site compares armour, evasion, energy shield and DPS at 20% quality, s
 
 ### Results
 
-The **estimated price** is based on the 20 cheapest listings. It counts each seller once, and excludes your own listings and outliers priced far below the rest. **Rough** indicates few listings or widely varying prices. Listings show asking prices, not completed sales.
+The **estimated price** is based on the 10 cheapest listings, one for each seller. It excludes your own listings and outliers priced far below the rest. **Rough** indicates few listings or widely varying prices. Listings show asking prices, not completed sales.
 
-Listings at the same price share a row. Select it to show each one. Point to a listing to view the full item, or select **Open in Browser** to continue on the trade site. The trade site limits how often searches can be made, and the app indicates when to wait.
+Listings at the same price share a row. Select it to show each one. Point to a listing to view the full item, or select **Open in Browser** to continue on the trade site. When the search limit is reached, the app waits up to 10 seconds, or indicates how long to wait. The same search shows the same results for 15 minutes.
 
 ## Data Folder
 

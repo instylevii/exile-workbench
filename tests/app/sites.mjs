@@ -32,7 +32,7 @@ export async function startSites() {
   /** What each search asked for. */
   const queries = [];
   /** Tests change these to try other answers. */
-  const answers = { build: null, busy: false, amounts: null };
+  const answers = { build: null, busy: false, amounts: null, limit: null };
   const answer = (path) => {
     if (path.endsWith("/data/leagues")) return { result: [{ id: "Test League", realm: "poe2" }] };
     if (path.includes("/api/trade2/search/")) {
@@ -49,7 +49,7 @@ export async function startSites() {
     }
     if (path.startsWith("/raw.githubusercontent.com/instylevii/exile-workbench/prices/Test%20League/")) {
       const about = "# League: Test League. Updated: 2026-12-24 20:00 UTC.";
-      if (path.endsWith("/uniques.tsv")) return `${about}\nname\tbase\tdivine\n`;
+      if (path.endsWith("/uniques.tsv")) return `${about}\nname\tbase\tdivine\nTest Bow\tWarden Bow\t2\n`;
       return [
         about,
         "name\tdivine\tid\ttraded for",
@@ -70,7 +70,10 @@ export async function startSites() {
     });
     const busy = answers.busy && request.url.includes("/search/");
     const found = busy ? { error: { message: "Too many" } } : answer(request.url);
-    response.writeHead(busy ? 429 : found ? 200 : 404, busy ? { "Retry-After": "30" } : {});
+    const limit = answers.limit && request.url.includes("/search/") && !busy;
+    const [rule, state] = answers.limit ?? [];
+    const limits = { "X-Rate-Limit-Rules": "Ip", "X-Rate-Limit-Ip": rule, "X-Rate-Limit-Ip-State": state };
+    response.writeHead(busy ? 429 : found ? 200 : 404, busy ? { "Retry-After": "30" } : limit ? limits : {});
     response.end(typeof found === "string" ? found : JSON.stringify(found));
   });
   await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
